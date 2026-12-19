@@ -9,7 +9,7 @@ limits and evidence: docs/plan_context/.
 - [ ] Assess using the printable_binary Rust crate instead of the embedded glyph table; tell its agent that build scripts must not reach outside their crate
 - [ ] Windows: port the Bash CLI suite (Git Bash path rewriting, forbidden `|`, `\` separators) (context: docs/plan_context/platform_verification.md)
 - [ ] macOS: a qualified write boundary for the build-script tests, which `./test` reports as NOT RUN there (Bubblewrap is Linux-only)
-- [ ] `cargo zigbuild` in packages.rust-cross: Zig's libc sub-compilation still starts a clang per CPU (no job flag reaches it); it failed once with SystemResources under heavy host load before `zig build` was capped
+- [x] Bound cargo zigbuild and its libc subprocesses to NIX_BUILD_CORES on Linux using the inherited CPU list. Verified an eight-core build on a 128-CPU host and checked all six output targets. (done: 2026-12-19T00:01:25.331431707-05:00, id: 01a28cad1ddb7bf497de9c6b8f574667)
 
 ## Recently done
 

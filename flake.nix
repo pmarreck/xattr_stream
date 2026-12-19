@@ -194,6 +194,27 @@
           buildPhase = ''
             export HOME=$TMPDIR CARGO_HOME=$TMPDIR/cargo
             export ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-global ZIG_LOCAL_CACHE_DIR=$TMPDIR/zig-local
+            # cargo -j cannot bound Zig's internal libc compilation. On Linux
+            # Zig counts CPUs in the inherited affinity mask. Select only CPUs
+            # already available to the builder, including sparse cpusets.
+            ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              if [ "''${NIX_BUILD_CORES:-0}" -gt 0 ]; then
+                cpus=$(awk -v limit="$NIX_BUILD_CORES" '
+                  /^Cpus_allowed_list:/ {
+                    n = split($2, ranges, ",")
+                    for (i = 1; i <= n && limit > 0; i++) {
+                      k = split(ranges[i], ends, "-")
+                      for (cpu = ends[1]+0; cpu <= ends[k]+0 && limit > 0; cpu++) {
+                        printf "%s%d", sep, cpu
+                        sep = ","
+                        limit--
+                      }
+                    }
+                  }' /proc/self/status)
+                test -n "$cpus"
+                ${pkgs.util-linux}/bin/taskset -pc "$cpus" "$BASHPID"
+              fi
+            ''}
             ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "unset NIX_CFLAGS_COMPILE NIX_LDFLAGS"}
             cd rust
             # Cross builds ship the CLI and the static library; the Zig cross
