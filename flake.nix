@@ -47,7 +47,7 @@
         # global cache so `zig build` needs no network. Update the hash when
         # build.zig.zon changes: set it to pkgs.lib.fakeHash, build, copy the
         # reported hash back here.
-        zigDepsHash = "sha256-O4+b9IpGkTklHLoSrH8ICWMYOIdTAw8nhhjkLAL7Ufw=";
+        zigDepsHash = "sha256-46bxWNK6GhUqOCqAo4IJGzDDmX2NeWs99nyMgLyRMHk=";
         zigDeps = pkgs.stdenv.mkDerivation {
           pname = "xattr_stream-zig-deps";
           inherit version src;

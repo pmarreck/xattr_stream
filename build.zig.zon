@@ -5,8 +5,8 @@
     .fingerprint = 0xe0e7dfaa70c1c53d,
     .dependencies = .{
         .printable_binary = .{
-            .url = "https://github.com/pmarreck/printable-binary/archive/3f697d53f447144e9ba1b73c4217b382f32b4d62.tar.gz",
-            .hash = "printable_binary-1.0.0-SdPiyhUVGgBTC3HbDM1G40As8Rv-pXtMfx5nIzmSRF6f",
+            .url = "https://github.com/pmarreck/printable-binary/archive/b230bcf4abb275f903780d9d93a9a1315413ff36.tar.gz",
+            .hash = "printable_binary-1.0.0-SdPiymL1HQBnruChUGCF4Lq-7gHbOdps4ER8oy3CaCCQ",
         },
     },
     .paths = .{

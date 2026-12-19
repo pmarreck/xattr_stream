@@ -1,5 +1,5 @@
 // Generated from printable_binary's character_map.txt (pinned in
-// build.zig.zon, commit 3f697d53f447144e9ba1b73c4217b382f32b4d62): the glyph
+// build.zig.zon, commit b230bcf4abb275f903780d9d93a9a1315413ff36): the glyph
 // for each byte value, as UTF-8 bytes. Checked against an independently
 // encoded fixture by the tests in pb.rs; do not edit by hand.
 pub(crate) static GLYPHS: [&[u8]; 256] = [
