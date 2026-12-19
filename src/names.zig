@@ -2,9 +2,9 @@
 //! OS's native rules. Pure computation, no I/O, no allocation.
 //!
 //! Logical mode (default): the caller's name has no OS namespace. Linux stores
-//! it under `user.<name>`; macOS and Windows store it verbatim. The mapping is a
-//! bijection, so `fromNative(toNative(x)) == x`, and native names that are not
-//! reachable from the logical layer (other Linux namespaces, `com.apple.*`,
+//! it under `user.<name>`. Linux and Windows escape Apple keys. The mapping is a
+//! bijection, so `fromNativeInto(toNative(x)) == x`, and native names that are not
+//! reachable from the logical layer (other Linux namespaces,
 //! NTFS `$` streams, `Zone.Identifier`) are hidden from logical listings.
 //!
 //! Raw mode: names pass through untouched except for hard OS limits and, on
@@ -42,11 +42,11 @@ pub const linux_user_prefix = "user.";
 pub const native_buf_len = 256 + 1;
 
 /// Characters that are illegal in Windows stream names or would inject a path
-/// component; rejected on every OS so a portable name is valid everywhere.
+/// component. Apple colons are encoded before opening a Windows stream.
 const forbidden_chars = "/\\:*?\"<>|";
 /// Windows path-injection characters, rejected even in raw mode.
 const windows_injection_chars = ":\\/";
-const reserved_prefixes_ci = [_][]const u8{ "com.apple.", "$" };
+const reserved_prefixes_ci = [_][]const u8{"$"};
 const reserved_exact_ci = [_][]const u8{"zone.identifier"};
 
 pub fn maxNativeLen(os: Os) usize {
@@ -61,7 +61,9 @@ pub fn maxNativeLen(os: Os) usize {
 pub fn validateLogical(name: []const u8) ?Rejection {
 	if (name.len == 0) return .empty;
 	if (name.len > max_logical_len) return .too_long;
+	const metadata = std.ascii.startsWithIgnoreCase(name, "com.apple.");
 	for (name) |c| {
+		if (metadata and c == ':') continue;
 		if (c < 0x20 or c == 0x7f) return .control_char;
 		if (std.mem.indexOfScalar(u8, forbidden_chars, c) != null) return .forbidden_char;
 	}
@@ -87,6 +89,16 @@ pub fn classify(os: Os, name: []const u8, opts: NameOptions) ?Rejection {
 	return null;
 }
 
+/// Match native names so raw and logical calls use the same policy.
+pub fn isQuarantine(os: Os, native: []const u8) bool {
+	const key = "com.apple.quarantine";
+	return switch (os) {
+		.linux => std.mem.eql(u8, native, linux_user_prefix ++ key),
+		.macos => std.mem.eql(u8, native, key),
+		.windows => std.ascii.eqlIgnoreCase(native, key),
+	};
+}
+
 /// Human-readable reason, suitable for CLI and consumer error messages.
 pub fn rejectionMessage(r: Rejection) [:0]const u8 {
 	return switch (r) {
@@ -94,7 +106,7 @@ pub fn rejectionMessage(r: Rejection) [:0]const u8 {
 		.too_long => "name is longer than 127 bytes",
 		.control_char => "name contains a control character or NUL",
 		.forbidden_char => "name contains one of / \\ : * ? \" < > |",
-		.reserved => "name is reserved by the OS ($..., com.apple..., Zone.Identifier)",
+		.reserved => "name is reserved by the OS ($..., Zone.Identifier)",
 		.not_utf8 => "name is not valid UTF-8",
 		.edge_whitespace_or_dot => "name has leading/trailing space or a trailing dot",
 		.linux_namespace => "the user. prefix is reserved: on Linux the library applies the user. namespace itself, so pass the name without it (or use raw names)",
@@ -116,23 +128,85 @@ pub fn toNative(os: Os, name: []const u8, opts: NameOptions, buf: []u8) NameErro
 		}
 		return writeZ(buf, &.{name});
 	}
-	if (validateLogical(name) != null) return error.InvalidName;
-	return switch (os) {
-		.linux => writeZ(buf, &.{ linux_user_prefix, name }),
-		.macos, .windows => writeZ(buf, &.{name}),
-	};
+	if (classify(os, name, opts) != null) return error.InvalidName;
+	if (os == .macos) return writeZ(buf, &.{name});
+	const prefix: []const u8 = if (os == .linux) linux_user_prefix else "";
+	if (!appleStream(name)) return writeZ(buf, &.{ prefix, name });
+	return encodeStream(prefix, name, buf);
 }
 
-/// Inverse of `toNative`. Returns null for native names the logical layer
-/// cannot produce, so listings never show names a caller could not address.
-pub fn fromNative(os: Os, native: []const u8, opts: NameOptions) ?[]const u8 {
+// PrintableBinary's UTF-8 spelling of byte 0x3a. Only Apple keys use this
+// transport. Escape literal glyphs and tildes to avoid aliasing two keys.
+const colon = "꞉";
+
+fn appleStream(name: []const u8) bool {
+	return std.ascii.startsWithIgnoreCase(name, "com.apple.") and
+		(std.mem.indexOfAny(u8, name, ":~") != null or std.mem.indexOf(u8, name, colon) != null);
+}
+
+fn encodeStream(prefix: []const u8, name: []const u8, buf: []u8) NameError![:0]u8 {
+	// Reserve user. on both targets. At most 117 bytes after com.apple.
+	// need escaping, so the compact spelling always fits (5 + 10 + 234).
+	const len = name.len + std.mem.count(u8, name, ":") * 2 + std.mem.count(u8, name, "~");
+	const replacement: []const u8 = if (len + linux_user_prefix.len > maxNativeLen(.linux)) "~1" else colon;
+	var out = std.Io.Writer.fixed(buf);
+	out.writeAll(prefix) catch return error.InvalidName;
+	var rest = name;
+	while (rest.len != 0) {
+		const glyph = std.mem.startsWith(u8, rest, colon);
+		const part: []const u8 = if (glyph) "~00" else switch (rest[0]) {
+			':' => replacement,
+			'~' => "~~",
+			else => rest[0..1],
+		};
+		out.writeAll(part) catch return error.InvalidName;
+		rest = rest[(if (glyph) colon.len else 1)..];
+	}
+	out.writeByte(0) catch return error.InvalidName;
+	return buf[0 .. out.end - 1 :0];
+}
+
+/// Full inverse of toNative. The result borrows native or scratch.
+pub fn fromNativeInto(os: Os, native: []const u8, opts: NameOptions, scratch: []u8) ?[]const u8 {
 	if (opts.raw) return native;
-	const logical = switch (os) {
+	const key = switch (os) {
 		.linux => if (std.mem.startsWith(u8, native, linux_user_prefix)) native[linux_user_prefix.len..] else return null,
 		.macos, .windows => native,
 	};
-	if (validateLogical(logical) != null) return null;
-	return logical;
+	if (os == .macos or !appleStream(key)) return if (validateLogical(key) == null) key else null;
+	if (native.len > maxNativeLen(os) or scratch.len == 0) return null;
+	var out = std.Io.Writer.fixed(scratch);
+	var rest = key;
+	while (rest.len != 0) {
+		if (std.mem.startsWith(u8, rest, colon)) {
+			out.writeByte(':') catch return null;
+			rest = rest[colon.len..];
+		} else if (std.mem.startsWith(u8, rest, "~00")) {
+			out.writeAll(colon) catch return null;
+			rest = rest[3..];
+		} else if (rest[0] == '~') {
+			if (rest.len < 2) return null;
+			out.writeByte(switch (rest[1]) {
+				'~' => '~',
+				'1' => ':',
+				else => return null,
+			}) catch return null;
+			rest = rest[2..];
+		} else {
+			out.writeByte(rest[0]) catch return null;
+			rest = rest[1..];
+		}
+	}
+	// Reject noncanonical aliases: a get of the listed key must open this stream.
+	var buf: [native_buf_len]u8 = undefined;
+	const logical = scratch[0..out.end];
+	const check = toNative(os, logical, opts, &buf) catch return null;
+	return if (std.mem.eql(u8, check, native)) logical else null;
+}
+
+/// Borrowed-only inverse. Use fromNativeInto for escaped Apple names.
+pub fn fromNative(os: Os, native: []const u8, opts: NameOptions) ?[]const u8 {
+	return fromNativeInto(os, native, opts, &.{});
 }
 
 fn writeZ(buf: []u8, parts: []const []const u8) NameError![:0]u8 {

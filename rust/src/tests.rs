@@ -1,7 +1,11 @@
 //! Core tests ported from src/xattr_stream_test.zig. The fake-adapter tests
 //! pin the optimistic read and the bounded retry; the integration tests use
 //! private temporary directories only, never a user's files.
-use super::*;
+use super::{
+	get, get_into, get_with, is_display_text, is_utf8, limits, list, names, native_name, os, pack_logical, remove, set, size, status_name,
+	Adapter, Error, Options, Status, DEFAULT_MAX_VALUE_LEN, MAX_GET_ATTEMPTS, OPTIMISTIC_READ_LEN, PATH_BUF_LEN, PLATFORM, PORTABLE_VALUE_LEN,
+};
+use std::ffi::CStr;
 use std::cell::Cell;
 use std::path::PathBuf;
 
@@ -55,7 +59,7 @@ impl Drop for Fixture {
 	}
 }
 
-const D: Options = Options { follow_symlinks: true, raw_names: false, max_value_len: DEFAULT_MAX_VALUE_LEN };
+const D: Options = Options { follow_symlinks: true, raw_names: false, preserve_quarantine: false, max_value_len: DEFAULT_MAX_VALUE_LEN };
 
 #[test]
 fn round_trip_every_byte_value_size_and_bytes_exact() {
@@ -127,7 +131,7 @@ fn invalid_names_are_rejected_by_every_operation_before_any_os_call() {
 	// Deliberately nonexistent path: InvalidName must win over NotFound.
 	let f = fx.path("does-not-exist");
 	let mut buf = [0u8; 8];
-	for n in [&b""[..], b"a:b", b"..\\x", b"user.foo", b"$DATA", b"Zone.Identifier", b"com.apple.quarantine", b"a\x00b", b"trailing."] {
+	for n in [&b""[..], b"a:b", b"..\\x", b"user.foo", b"$DATA", b"Zone.Identifier", b"a\x00b", b"trailing."] {
 		assert_eq!(set(&f, n, b"v", &D), Err(Error::InvalidName));
 		assert_eq!(size(&f, n, &D), Err(Error::InvalidName));
 		assert_eq!(get(&f, n, &D), Err(Error::InvalidName));

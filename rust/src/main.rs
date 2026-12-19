@@ -9,6 +9,7 @@
 use std::ffi::OsString;
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use xattr_stream::{self as xs, dump, names, pb, walk, Error, Options, Status, PORTABLE_VALUE_LEN};
+use xattr_stream::names::Rejection::{ControlChar, EdgeWhitespaceOrDot, Empty, ForbiddenChar, InvalidNative, LinuxNamespace, NotUtf8, Reserved, TooLong};
 
 const PROG: &str = "xattr-stream";
 /// The C library this executable was linked against, for --about: Linux
@@ -44,8 +45,11 @@ const USAGE: &str = concat!(
 	"Options (any order, before or after the command; -- ends options):\n",
 	"  --nofollow      operate on a symlink itself, not its target\n",
 	"  --raw           use native OS names (e.g. Linux user.x, macOS com.apple.x)\n",
-	"  --limit <n>     max value size in bytes for put/get (default 65536, the\n",
-	"                  smallest OS ceiling; macOS and NTFS allow more)\n",
+	"  --preserve-quarantine  read and store com.apple.quarantine\n",
+	"  --no-quarantine  omit on read, remove on matching write (default)\n",
+	"                   (aliases: --unquarantine, --dequarantine)\n",
+	"  --limit <n>     max value bytes for put, get, dump and load (default 65536,\n",
+	"                  subject to filesystem limits)\n",
 	"  --json          JSON on stdout for len/lst/limits and JSON errors on stderr;\n",
 	"                  dump writes one {\"path\",\"xattrs\"} object per file per line,\n",
 	"                  values always printable-binary (the format load reads)\n",
@@ -82,9 +86,10 @@ const USAGE: &str = concat!(
 	"Children are visited in bytewise order; symlinks are listed but never entered.\n",
 	"\n",
 	"Names: 1..127 bytes UTF-8, no control chars or / \\ : * ? \" < > |, no\n",
-	"leading/trailing space or trailing dot, not $..., com.apple..., Zone.Identifier,\n",
+	"leading/trailing space or trailing dot, not $..., Zone.Identifier,\n",
 	"and not starting with user. (Linux stores every name as user.<name> itself;\n",
 	"macOS and Windows NTFS streams store it verbatim).\n",
+	"Apple keys allow colons. Linux and Windows escape them in native names.\n",
 	"Values over 3916 bytes draw a warning: ext4 without ea_inode keeps all of a\n",
 	"file's attributes in one 4 KiB block, which holds 3916 bytes of value next to\n",
 	"the longest valid name.\n",
@@ -111,6 +116,7 @@ struct Cli {
 	limit: u64,
 	nofollow: bool,
 	raw: bool,
+	preserve_quarantine: bool,
 	json: bool,
 	fmt: Fmt,
 	utf8: bool,
@@ -136,7 +142,7 @@ impl Cli {
 	/// does for `max_value_len == 0`.
 	fn xs(&self) -> Options {
 		let max = if self.limit == 0 { xs::DEFAULT_MAX_VALUE_LEN } else { usize::try_from(self.limit).unwrap_or(usize::MAX) };
-		Options { follow_symlinks: !self.nofollow, raw_names: self.raw, max_value_len: max }
+		Options { follow_symlinks: !self.nofollow, raw_names: self.raw, preserve_quarantine: self.preserve_quarantine, max_value_len: max }
 	}
 }
 
@@ -316,7 +322,6 @@ fn report(o: &Cli, op: &str, path: Option<&[u8]>, name: Option<&[u8]>, st: i32) 
 }
 
 fn rejection_name(r: names::Rejection) -> &'static str {
-	use names::Rejection::*;
 	match r {
 		Empty => "XS_NAME_EMPTY",
 		TooLong => "XS_NAME_TOO_LONG",
@@ -1154,6 +1159,7 @@ fn run() -> i32 {
 		limit: xs::DEFAULT_MAX_VALUE_LEN as u64,
 		nofollow: false,
 		raw: false,
+		preserve_quarantine: false,
 		json: false,
 		fmt: Fmt::Tsv,
 		utf8: false,
@@ -1191,6 +1197,8 @@ fn run() -> i32 {
 				}
 				b"--nofollow" => o.nofollow = true,
 				b"--raw" => o.raw = true,
+				b"--preserve-quarantine" => o.preserve_quarantine = true,
+				b"--no-quarantine" | b"--unquarantine" | b"--dequarantine" => o.preserve_quarantine = false,
 				b"--json" => o.json = true,
 				b"--quiet" => o.quiet = true,
 				b"-r" | b"--recurse" => o.recurse = true,
@@ -1338,7 +1346,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use super::{fit_cell, parse_u64, slash_switch};
 
 	#[test]
 	fn parse_u64_accepts_whole_non_negative_numbers_only() {

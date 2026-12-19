@@ -14,6 +14,8 @@ const accept_set = [_][]const u8{
 	"llc.mecha.probe",
 	"user_data",
 	"com.example.app",
+	"com.apple.quarantine",
+	"COM.APPLE.FinderInfo",
 	"x.y.z",
 	"with-dash",
 	"ünïcödé",
@@ -64,8 +66,6 @@ const reject_set = [_]Rejected{
 	.{ .name = "$foo", .why = .reserved },
 	.{ .name = "Zone.Identifier", .why = .reserved },
 	.{ .name = "zone.identifier", .why = .reserved },
-	.{ .name = "com.apple.quarantine", .why = .reserved },
-	.{ .name = "COM.APPLE.FinderInfo", .why = .reserved },
 	.{ .name = "a" ** (names.max_logical_len + 1), .why = .too_long },
 	.{ .name = "\xff\xfe", .why = .not_utf8 },
 	.{ .name = "trailing.", .why = .edge_whitespace_or_dot },
@@ -95,8 +95,6 @@ test "fromNative hides names that are not reachable from the logical layer" {
 	try expect(names.fromNative(.linux, "trusted.x", .{}) == null);
 	try expect(names.fromNative(.linux, "user.", .{}) == null);
 	try expect(names.fromNative(.linux, "bare", .{}) == null);
-	// macOS: OS-reserved names are hidden.
-	try expect(names.fromNative(.macos, "com.apple.quarantine", .{}) == null);
 	// Windows: NTFS-reserved and Mark-of-the-Web streams are hidden.
 	try expect(names.fromNative(.windows, "$I30", .{}) == null);
 	try expect(names.fromNative(.windows, "Zone.Identifier", .{}) == null);
@@ -128,4 +126,39 @@ test "native results are sentinel terminated and fit the buffer contract" {
 	try std.testing.expectEqual(@as(u8, 0), n[n.len]);
 	try std.testing.expectEqual("user.".len + names.max_logical_len, n.len);
 	try expect(n.len < names.native_buf_len);
+}
+
+test "Apple metadata survives a Mac to Linux to Mac round trip" {
+	var buf: [names.native_buf_len]u8 = undefined;
+	const key = "com.apple.metadata:kMDItemWhereFroms";
+	const logical = names.fromNative(.macos, key, .{}).?;
+	try expect(names.classify(.linux, logical, .{}) == null);
+	const stored = try names.toNative(.linux, logical, .{}, &buf);
+	try expectEqualStrings("user.com.apple.metadata꞉kMDItemWhereFroms", stored);
+	var restored: [names.native_buf_len]u8 = undefined;
+	var scratch: [names.max_logical_len]u8 = undefined;
+	try expectEqualStrings(key, try names.toNative(.macos, names.fromNativeInto(.linux, stored, .{}, &scratch).?, .{}, &restored));
+	const win = try names.toNative(.windows, key, .{}, &buf);
+	try expectEqualStrings("com.apple.metadata꞉kMDItemWhereFroms", win);
+	try expectEqualStrings(key, names.fromNativeInto(.windows, win, .{}, &restored).?);
+	try expectError(error.InvalidName, names.toNative(.windows, key, .{ .raw = true }, &buf));
+}
+
+test "Apple colons, literal glyphs and tilde escapes remain distinct at the native limit" {
+	const keys = [_][]const u8{
+		"com.apple.a:b::c", "com.apple.a꞉b꞉꞉c", "com.apple.a~00b~1c", "com.apple.:꞉~:",
+		"com.apple." ++ ":" ** 117, "com.apple." ++ "~" ** 117,
+		"com.apple." ++ ":" ** 61 ++ "a" ** 56, "com.apple." ++ ":" ** 62 ++ "a" ** 55,
+	};
+	for ([_]names.Os{ .linux, .windows }) |os| {
+		var buf: [names.native_buf_len]u8 = undefined;
+		var scratch: [names.max_logical_len]u8 = undefined;
+		for (keys) |key| {
+			const native = try names.toNative(os, key, .{}, &buf);
+			try expect(native.len <= names.maxNativeLen(os));
+			try expect(std.mem.indexOfScalar(u8, native, ':') == null);
+			try expectEqualStrings(key, names.fromNativeInto(os, native, .{}, &scratch).?);
+			try expectEqualStrings(native, names.fromNative(os, native, .{ .raw = true }).?);
+		}
+	}
 }

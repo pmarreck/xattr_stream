@@ -29,7 +29,8 @@ xattr-stream --help | -h | --version | --about
 
   --nofollow      operate on a symlink itself, not its target
   --raw           native OS names (Linux user.x, macOS com.apple.x, NTFS any stream)
-  --limit <n>     max value size in bytes for put/get (default 65536)
+  --preserve-quarantine  read and store com.apple.quarantine (default off)
+  --limit <n>     max value bytes for put/get/dump/load (default 65536)
   --json          JSON on stdout for len/lst/limits, JSON errors on stderr
   --quiet         suppress warnings
   --root <dir>    load: resolve relative dump paths against <dir>
@@ -184,22 +185,56 @@ xattr-stream --json lst notes.txt               # ["llc.mecha.probe"]
 
 ## Names
 
-Logical names (the default) work identically on every OS: 1 to 127 bytes of
+Portable logical names (the default) use 1 to 127 bytes of
 valid UTF-8, no control characters, none of `/ \ : * ? " < > |`, no leading or
-trailing space, no trailing dot, not starting with `$` or `com.apple.`, and
+trailing space, no trailing dot, not starting with `$`, and
 not `Zone.Identifier` (case-insensitive). Linux stores them under `user.`;
-macOS and Windows verbatim. Because Linux requires that namespace (the
+macOS and Windows use the name directly, with the Apple exception below.
+Because Linux requires that namespace (the
 kernel answers ENOTSUP for any name without a recognized prefix, and only
 `user.` is writable without privilege) and the library adds it for you, a
 name that already starts with `user.` is refused with an explanation rather
 than stored as `user.user.<name>`. The mapping is a bijection, so listings
 show exactly the names a caller could address. Native names outside the
-grammar (other Linux namespaces, Apple's reserved attributes, NTFS `$`
+grammar (other Linux namespaces, NTFS `$`
 streams) are hidden from logical listings and reachable only with `--raw`.
 `xs_validate_name` reports the exact reason for any refusal.
 
-The 127-byte cap comes from macOS, the strictest target. The character
-blacklist is Windows's, applied everywhere so a portable name is portable.
+### Apple metadata and quarantine
+
+Starting in 0.3, use ordinary `dump --json` and `load` on both systems.
+Linux stores `com.apple.FinderInfo` as `user.com.apple.FinderInfo`.
+The next logical dump drops the Linux prefix, so macOS receives the original
+name and value. Only `com.apple.*` keys can contain colons. Linux and
+Windows use PrintableBinary's `꞉` (U+A789) for the colon. A logical dump
+always uses the macOS spelling.
+
+| System | Native name shown by `--raw lst` |
+|---|---|
+| macOS | `com.apple.metadata:kMDItemWhereFroms` |
+| Linux | `user.com.apple.metadata꞉kMDItemWhereFroms` |
+| Windows | `com.apple.metadata꞉kMDItemWhereFroms` |
+
+On Linux and Windows, a literal `꞉` becomes `~00` and a literal `~` becomes
+`~~`. If the encoded name would exceed 250 bytes, all colons in that key
+use `~1` instead. This leaves room for Linux's five-byte prefix even for
+a 127-byte key full of colons. Raw mode bypasses translation.
+
+By default, dumps omit `com.apple.quarantine` without changing the source.
+A load that encounters this key removes it from the destination. If the
+key is absent from the dump, existing destination quarantine stays in place.
+Use `--preserve-quarantine` on **both dump and load** to carry it through.
+The last option wins. `--no-quarantine`, `--unquarantine` and `--dequarantine`
+restore the default.
+
+Set `XS_FLAG_PRESERVE_QUARANTINE` in `xs_options.flags` or set
+`preserve_quarantine` to true in Zig or Rust options to read and write
+the marker. The C struct layout is unchanged. Rust callers using complete
+`Options` literals should add `preserve_quarantine: false` for the default.
+In both logical and raw modes, the default hides the marker from listings,
+reports it missing on size and get, and removes it on a matching set.
+
+The 127-byte logical name cap comes from macOS, the strictest target.
 Windows stream names are case-insensitive: two logical names that differ
 only in case collide there.
 
@@ -215,13 +250,12 @@ or Win32 code behind the most recent failure on the calling thread.
 
 ## Sizes and races
 
-Values are read and written whole; this is not a streaming API. Every
-operation is bounded by `max_value_len`. The default is 64 KiB on every OS:
-the smallest OS ceiling across targets (Linux's kernel limit,
-`XATTR_SIZE_MAX`), chosen so a value accepted on one platform is accepted on
-all of them. macOS and NTFS allow far more; raise the bound per call only
-when you knowingly target those alone. Larger writes are refused and larger
-reads fail before allocating. Some Linux filesystems stop well below the
+Values are read and written whole. The default `max_value_len` for set and
+allocating get is 64 KiB, the Linux kernel ceiling. Raising `--limit` can
+help with larger macOS or NTFS values, but cannot make a large resource
+fork fit on Linux. Check the exit status of both dump and load. They report
+`XS_TOO_LARGE` and continue with other entries, so output can be partial.
+Values are never split or truncated to fit. Some Linux filesystems stop well below the
 kernel ceiling: ext4 without the `ea_inode` feature keeps all of a file's
 attributes in one 4 KiB block, and btrfs allows about 16 KiB per value.
 `limits` reports only the kernel figure, and a refused write surfaces as

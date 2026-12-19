@@ -53,7 +53,7 @@ test "xs_set / xs_size / xs_get / xs_buffer_free round trip with byte lengths" {
 	ffi.xs_buffer_free(&buf);
 }
 
-test "xs_get_into honours the caller buffer and reports XS_BUFFER_TOO_SMALL" {
+test "xs_get_into honors the caller buffer and reports XS_BUFFER_TOO_SMALL" {
 	var fx = try Fixture.init();
 	defer fx.deinit();
 	try expectEqual(ffi.XS_OK, ffi.xs_set(fx.file.ptr, fx.file.len, "k", 1, "hello", 5, null));
@@ -98,7 +98,7 @@ test "status codes: missing, not found, invalid name, invalid path, and their na
 	try expect(ffi.xs_last_os_error() != 0);
 }
 
-test "options: flags and max_value_len are honoured; NULL means defaults" {
+test "options: flags and max_value_len are honored; NULL means defaults" {
 	var fx = try Fixture.init();
 	defer fx.deinit();
 	const over = try alloc.alloc(u8, ffi.XS_DEFAULT_MAX_VALUE_LEN + 1);
@@ -186,7 +186,7 @@ test "xs_walk visits a real tree breadth-first with a depth limit; xs_is_display
 }
 
 test "xs_version and xs_target are stable static strings" {
-	try expectEqualStrings("0.2.0", std.mem.span(ffi.xs_version()));
+	try expectEqualStrings("0.3.0", std.mem.span(ffi.xs_version()));
 	// The target is the platform name (PF), <OS>-<ARCH>, one of six.
 	const target = std.mem.span(ffi.xs_target());
 	const platforms = [_][]const u8{ "linux-amd64", "linux-arm64", "macos-amd64", "macos-arm64", "mswin-amd64", "mswin-arm64" };

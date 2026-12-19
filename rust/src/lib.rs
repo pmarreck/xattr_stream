@@ -126,9 +126,7 @@ pub fn status_name(code: i32) -> &'static str {
 	usize::try_from(code).ok().and_then(|i| NAMES.get(i)).copied().unwrap_or("XS_UNKNOWN")
 }
 
-/// Default bound on any single value the library will read or write: the
-/// smallest OS ceiling across targets, Linux's XATTR_SIZE_MAX (64 KiB), so a
-/// value accepted on one platform is accepted on all of them.
+/// Linux kernel ceiling. Filesystems can impose smaller limits.
 pub const DEFAULT_MAX_VALUE_LEN: usize = 64 << 10;
 /// Largest value that fits on ext4 without ea_inode next to the longest valid
 /// name, as a file's only attribute (see include/xattr_stream.h). Advisory.
@@ -145,13 +143,15 @@ pub struct Options {
 	pub follow_symlinks: bool,
 	/// Pass native names through instead of the portable logical grammar.
 	pub raw_names: bool,
+	/// Include quarantine in reads and store it on writes.
+	pub preserve_quarantine: bool,
 	/// Reject values larger than this on set, and before allocating on get.
 	pub max_value_len: usize,
 }
 
 impl Default for Options {
 	fn default() -> Self {
-		Options { follow_symlinks: true, raw_names: false, max_value_len: DEFAULT_MAX_VALUE_LEN }
+		Options { follow_symlinks: true, raw_names: false, preserve_quarantine: false, max_value_len: DEFAULT_MAX_VALUE_LEN }
 	}
 }
 
@@ -210,6 +210,12 @@ pub fn set(path: &[u8], name: &[u8], value: &[u8], opts: &Options) -> Result<(),
 fn set_with(a: &impl Adapter, path: &[u8], name: &[u8], value: &[u8], opts: &Options) -> Result<(), Error> {
 	let n = name_z(name, opts)?;
 	let p = path_z(path)?;
+	if !opts.preserve_quarantine && names::is_quarantine(OS, n.to_bytes()) {
+		return match a.remove(&p, &n, !opts.follow_symlinks) {
+			Err(Error::Missing) => Ok(()),
+			result => result,
+		};
+	}
 	if value.len() > opts.max_value_len {
 		return Err(Error::TooLarge);
 	}
@@ -220,6 +226,9 @@ fn set_with(a: &impl Adapter, path: &[u8], name: &[u8], value: &[u8], opts: &Opt
 pub fn size(path: &[u8], name: &[u8], opts: &Options) -> Result<usize, Error> {
 	let n = name_z(name, opts)?;
 	let p = path_z(path)?;
+	if !opts.preserve_quarantine && names::is_quarantine(OS, n.to_bytes()) {
+		return Err(Error::Missing);
+	}
 	os::Native.size(&p, &n, !opts.follow_symlinks)
 }
 
@@ -228,6 +237,9 @@ pub fn size(path: &[u8], name: &[u8], opts: &Options) -> Result<usize, Error> {
 pub fn get_into(path: &[u8], name: &[u8], buf: &mut [u8], opts: &Options) -> Result<usize, Error> {
 	let n = name_z(name, opts)?;
 	let p = path_z(path)?;
+	if !opts.preserve_quarantine && names::is_quarantine(OS, n.to_bytes()) {
+		return Err(Error::Missing);
+	}
 	let nofollow = !opts.follow_symlinks;
 	if buf.is_empty() {
 		// A zero-length read is a size query on POSIX, so answer it explicitly.
@@ -241,6 +253,9 @@ pub fn get_into(path: &[u8], name: &[u8], buf: &mut [u8], opts: &Options) -> Res
 pub fn get(path: &[u8], name: &[u8], opts: &Options) -> Result<Vec<u8>, Error> {
 	let n = name_z(name, opts)?;
 	let p = path_z(path)?;
+	if !opts.preserve_quarantine && names::is_quarantine(OS, n.to_bytes()) {
+		return Err(Error::Missing);
+	}
 	get_with(&os::Native, &p, &n, !opts.follow_symlinks, opts.max_value_len)
 }
 
@@ -306,8 +321,8 @@ pub fn pack_logical(raw: &[u8], which: names::Os, opts: &Options) -> Vec<Vec<u8>
 	let mut items: Vec<Vec<u8>> = raw
 		.split(|&c| c == 0)
 		.filter(|n| !n.is_empty())
-		.filter_map(|n| names::from_native(which, n, opts.raw_names))
-		.map(<[u8]>::to_vec)
+		.filter(|n| opts.preserve_quarantine || !names::is_quarantine(which, n))
+		.filter_map(|n| names::from_native_owned(which, n, opts.raw_names))
 		.collect();
 	items.sort();
 	items

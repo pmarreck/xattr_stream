@@ -134,7 +134,7 @@ fi
 current="help"
 out=""; err=""; rc=0; capture "$BIN" --help
 assert_rc 0
-for word in put get len del lst dump dmp limits lim load --root --allow-unsafe-paths --nofollow --raw --limit --json --quiet --recurse --depth --depth-first --values --debug --color --no-color --hex --max-width --utf8 --tsv --csv --table --md --cols --about; do
+for word in put get len del lst dump dmp limits lim load --root --allow-unsafe-paths --nofollow --raw --preserve-quarantine --no-quarantine --limit --json --quiet --recurse --depth --depth-first --values --debug --color --no-color --hex --max-width --utf8 --tsv --csv --table --md --cols --about; do
 	[[ "$out" == *"$word"* ]] && pass || fail "help missing '$word'"
 done
 out=""; err=""; rc=0; capture "$BIN" -h
@@ -144,6 +144,15 @@ current="version"
 out=""; err=""; rc=0; capture "$BIN" --version
 assert_rc 0
 [[ "$out" =~ ^xattr-stream\ [0-9]+\.[0-9]+\.[0-9]+$ ]] && pass || fail "unexpected version line '$out'"
+
+current="probe quarantine support before --version"
+version_line="$out"
+capture "$BIN" --preserve-quarantine --version
+assert_rc 0
+assert_out "$version_line"
+capture "$BIN" --unknown-quarantine-option --version
+assert_rc 2
+assert_err_has "unknown option"
 
 current="about"
 out=""; err=""; rc=0; capture "$BIN" --about
@@ -255,9 +264,64 @@ assert_rc 4
 out=""; err=""; rc=0; capture "$BIN" --json lst "$(new_file f5)"
 assert_out '[]'
 
+current="Apple attributes and quarantine policy"
+apple="$(new_file apple)"
+q=com.apple.quarantine
+native_q="$(native_name "$q")"
+printf '0081;12345678;Test;' | "$BIN" --preserve-quarantine put "$apple" "$q" || fail "put quarantine"
+printf keep | "$BIN" put "$apple" "$q.extra" || fail "put neighbor"
+capture "$BIN" --raw --preserve-quarantine get "$apple" "$native_q"
+assert_rc 0
+assert_out '0081;12345678;Test;'
+capture "$BIN" --json dump "$apple"
+assert_rc 0
+assert_out "{\"path\":\"$apple\",\"xattrs\":{\"$q.extra\":\"keep\"}}"
+capture "$BIN" --raw --preserve-quarantine --dequarantine lst "$apple"
+assert_rc 0
+assert_out "$native_q.extra"
+capture "$BIN" --no-quarantine --preserve-quarantine --json dump "$apple"
+assert_rc 0
+apple_dump="$out"
+capture "$BIN" --raw len "$apple" "$native_q"
+assert_out -1
+capture "$BIN" --preserve-quarantine --unquarantine get "$apple" "$q"
+assert_rc 4
+capture "$BIN" --allow-unsafe-paths load <<<"$apple_dump"
+assert_rc 0
+capture "$BIN" --preserve-quarantine len "$apple" "$q"
+assert_out -1
+capture "$BIN" --preserve-quarantine --allow-unsafe-paths load <<<"$apple_dump"
+assert_rc 0
+capture "$BIN" --preserve-quarantine get "$apple" "$q"
+assert_out '0081;12345678;Test;'
+
+current="Apple values over the selected limit never truncate"
+capture "$BIN" --preserve-quarantine --limit 4 --json dump "$apple"
+assert_rc 1
+assert_err_has XS_TOO_LARGE
+assert_out "{\"path\":\"$apple\",\"xattrs\":{\"$q.extra\":\"keep\"}}"
+capture "$BIN" --limit 4 --root "$tmpdir" load <<<'{"path":"apple","xattrs":{"com.apple.quarantine.extra":"12345"}}'
+assert_rc 1
+assert_err_has XS_TOO_LARGE
+capture "$BIN" get "$apple" "$q.extra"
+assert_out keep
+
+if [[ "$(os_name)" == Linux ]]; then
+	current="Mac metadata in a Linux user attribute"
+	key=com.apple.metadata:kMDItemWhereFroms
+	"$BIN" put "$apple" "$key" <"$allbytes" || fail "write metadata"
+	"$BIN" --raw get "$apple" "user.com.apple.metadata꞉kMDItemWhereFroms" >"$tmpdir/metadata"
+	cmp -s "$allbytes" "$tmpdir/metadata" && pass || fail "native metadata bytes differ"
+	(cd "$tmpdir" && "$BIN" --json dump apple) >"$tmpdir/apple.jsonl" || fail "dump metadata"
+	"$BIN" del "$apple" "$key" || fail "delete metadata"
+	"$BIN" load --root "$tmpdir" "$tmpdir/apple.jsonl" || fail "restore metadata"
+	"$BIN" get "$apple" "$key" >"$tmpdir/restored"
+	cmp -s "$allbytes" "$tmpdir/restored" && pass || fail "restored metadata bytes differ"
+fi
+
 current="invalid names"
 missing_path="$tmpdir/does-not-exist"
-for n in "a:b" "..\\x" '$DATA' "Zone.Identifier" "com.apple.quarantine" "trailing." ""; do
+for n in "a:b" "..\\x" '$DATA' "Zone.Identifier" "trailing." ""; do
 	out=""; err=""; rc=0; capture "$BIN" put "$missing_path" "$n" <<<"v"
 	assert_rc 8
 	assert_err_has "XS_INVALID_NAME"
@@ -536,7 +600,7 @@ assert_out "$tree	${orange}root.attr${reset}"
 out=""; err=""; rc=0; capture "$BIN" --color lst "$tree/f1"
 assert_out "${orange}f1.attr${reset}
 ${orange}f1.other${reset}"
-# Later switches win; JSON is never colored; NO_COLOR is honoured.
+# Later switches win; JSON is never colored; NO_COLOR is honored.
 for off in --no-color --no-ansi --simple; do
 	out=""; err=""; rc=0; capture "$BIN" --color "$off" dump "$tree/f1"
 	[[ "$out" != *"$ESC"* ]] && pass || fail "$off should disable color"
@@ -544,7 +608,7 @@ done
 out=""; err=""; rc=0; capture "$BIN" --color --json dump "$tree/f1"
 [[ "$out" != *"$ESC"* ]] && pass || fail "JSON must never carry ANSI"
 if [[ "$(os_name)" == "Linux" ]] && command -v script >/dev/null 2>&1; then
-	out="$(script -qec "$BIN dump '$tree/f1'" /dev/null | tr -d '\r')"
+	out="$(env -u NO_COLOR script -qec "$BIN dump '$tree/f1'" /dev/null | tr -d '\r')"
 	[[ "$out" == *"$orange"* && "$out" == *"$blue"* ]] && pass || fail "expected ANSI on a pty: '$out'"
 	out="$(NO_COLOR=1 script -qec "$BIN dump '$tree/f1'" /dev/null | tr -d '\r')"
 	[[ "$out" != *"$ESC"* ]] && pass || fail "NO_COLOR should disable ANSI on a pty"
@@ -716,6 +780,12 @@ out=""; err=""; rc=0; capture "$BIN" --help
 if [[ "$(os_name)" == "Linux" ]]; then
 	out=""; err=""; rc=0; capture "$BIN" limits "$f"
 	assert_out "65536"
+	# A larger caller limit cannot lift the Linux kernel ceiling.
+	capture "$BIN" --quiet --limit 65537 put "$apple" "$q.extra" <"$tmpdir/big"
+	assert_rc 6
+	assert_err_has XS_TOO_LARGE
+	capture "$BIN" get "$apple" "$q.extra"
+	assert_out keep
 fi
 
 current="limits"

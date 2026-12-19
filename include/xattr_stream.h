@@ -31,13 +31,11 @@
 extern "C" {
 #endif
 
-#define XS_VERSION "0.2.0"
+#define XS_VERSION "0.3.0"
 
 /*
- * Default bound on a single value, on every OS: the smallest OS ceiling
- * across targets (Linux XATTR_SIZE_MAX, 64 KiB), so a value accepted on one
- * platform is accepted on all. Raise it per call through xs_options only when
- * you knowingly target macOS or NTFS alone.
+ * Default per-value bound matches Linux XATTR_SIZE_MAX. Filesystems can
+ * impose smaller limits. Raising the bound cannot override an OS limit.
  */
 #define XS_DEFAULT_MAX_VALUE_LEN 65536
 
@@ -78,7 +76,7 @@ typedef enum xs_name_rejection {
 	XS_NAME_TOO_LONG               = 2, /* over 127 bytes */
 	XS_NAME_CONTROL_CHAR           = 3, /* < 0x20, 0x7f, or NUL */
 	XS_NAME_FORBIDDEN_CHAR         = 4, /* one of / \ : * ? " < > | */
-	XS_NAME_RESERVED               = 5, /* $..., com.apple..., Zone.Identifier */
+	XS_NAME_RESERVED               = 5, /* $..., Zone.Identifier */
 	XS_NAME_NOT_UTF8               = 6,
 	XS_NAME_EDGE_WHITESPACE_OR_DOT = 7, /* leading/trailing space, trailing dot */
 	XS_NAME_LINUX_NAMESPACE        = 8, /* starts with user.; the library applies that itself on Linux */
@@ -88,7 +86,9 @@ typedef enum xs_name_rejection {
 /* Option flags, OR-ed into xs_options.flags. */
 enum {
 	XS_FLAG_NOFOLLOW  = 1u << 0, /* operate on a symlink itself, not its target */
-	XS_FLAG_RAW_NAMES = 1u << 1  /* pass native names through, bypassing the logical grammar */
+	XS_FLAG_RAW_NAMES = 1u << 1, /* pass native names through, bypassing the logical grammar */
+	XS_FLAG_NO_QUARANTINE = 1u << 2, /* default, wins if both flags are set */
+	XS_FLAG_PRESERVE_QUARANTINE = 1u << 3 /* read and store com.apple.quarantine */
 };
 
 typedef struct xs_options {
@@ -106,12 +106,17 @@ typedef struct xs_buffer {
 /*
  * Logical names (default mode): 1..127 bytes of valid UTF-8, no control
  * characters, none of  / \ : * ? " < > |  , no leading/trailing space, no
- * trailing dot, not starting with '$' or 'com.apple.', not 'Zone.Identifier'
+ * trailing dot, not starting with '$', not 'Zone.Identifier'
  * (case-insensitive), and not starting with 'user.' (Linux stores every
  * logical name as user.<name> itself, so a caller-supplied prefix would become
- * user.user.<name>). macOS and Windows store the name verbatim. Windows
+ * user.user.<name>). macOS stores the original name. Windows
  * stream names are case-insensitive: two logical names differing only in
  * case collide there.
+ * com.apple.* names may contain colons. Linux and Windows escape colons,
+ * literal U+A789 and tildes. Logical listings restore the original names.
+ * By default the library hides com.apple.quarantine from list, size and get
+ * (including get_into) in logical and raw modes. Setting that key removes
+ * it if present. Other writes leave existing quarantine flags alone.
  */
 
 /* Create or replace the attribute value. */
@@ -241,7 +246,7 @@ const char *xs_status_name(int status);
 /* errno or Win32 error code behind the most recent failure on this thread. */
 int32_t xs_last_os_error(void);
 
-const char *xs_version(void); /* "0.2.0" */
+const char *xs_version(void); /* "0.3.0" */
 const char *xs_target(void);  /* platform name <OS>-<ARCH>: linux|macos|mswin - amd64|arm64, e.g. "linux-amd64", "mswin-arm64" */
 
 #ifdef __cplusplus

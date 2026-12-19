@@ -10,7 +10,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 pub const names = @import("names.zig");
 
-pub const version = "0.2.0";
+pub const version = "0.3.0";
 pub const walk = @import("walk.zig");
 pub const dump = @import("dump.zig");
 
@@ -128,10 +128,7 @@ pub fn statusName(code: c_int) [:0]const u8 {
 	};
 }
 
-/// Default bound on any single value the library will read or write: the
-/// smallest OS ceiling across targets, Linux's XATTR_SIZE_MAX (64 KiB), so a
-/// value accepted on one platform is accepted on all of them. macOS and NTFS
-/// allow far more; callers who knowingly target only those may raise it.
+/// Linux kernel ceiling. Filesystems can impose smaller limits.
 pub const default_max_value_len: usize = 64 << 10;
 /// Bounded retries when a value changes between size query and read.
 pub const max_get_attempts: usize = 4;
@@ -145,6 +142,8 @@ pub const Options = struct {
 	follow_symlinks: bool = true,
 	/// Pass native names through instead of the portable logical grammar.
 	raw_names: bool = false,
+	/// Include quarantine in reads and store it on writes.
+	preserve_quarantine: bool = false,
 	/// Reject values larger than this on set, and before allocating on get.
 	max_value_len: usize = default_max_value_len,
 };
@@ -187,6 +186,12 @@ pub fn set(path: []const u8, name: []const u8, value: []const u8, opts: Options)
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
+	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) {
+		adapter.remove(p, n, !opts.follow_symlinks) catch |err| {
+			if (err != error.Missing) return err;
+		};
+		return;
+	}
 	if (value.len > opts.max_value_len) return error.TooLarge;
 	return adapter.write(p, n, !opts.follow_symlinks, value);
 }
@@ -197,6 +202,7 @@ pub fn size(path: []const u8, name: []const u8, opts: Options) Error!usize {
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
+	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
 	return adapter.size(p, n, !opts.follow_symlinks);
 }
 
@@ -207,6 +213,7 @@ pub fn getInto(path: []const u8, name: []const u8, buf: []u8, opts: Options) Err
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
+	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
 	const nofollow = !opts.follow_symlinks;
 	if (buf.len == 0) {
 		// A zero-length read is a size query on POSIX, so answer it explicitly.
@@ -222,6 +229,7 @@ pub fn get(allocator: std.mem.Allocator, path: []const u8, name: []const u8, opt
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
+	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
 	return getWith(adapter, allocator, p, n, !opts.follow_symlinks, opts.max_value_len);
 }
 
@@ -322,10 +330,20 @@ fn bytesLess(_: void, a: []const u8, b: []const u8) bool {
 pub fn packLogical(allocator: std.mem.Allocator, raw: []const u8, which: names.Os, opts: Options) Error!NameList {
 	var items: std.ArrayList([]const u8) = .empty;
 	defer items.deinit(allocator);
+	// Escaped Apple keys must outlive the sort. Decoding never expands.
+	const scratch: []u8 = if (which != .macos and !opts.raw_names and
+		(std.mem.indexOf(u8, raw, "꞉") != null or std.mem.indexOfScalar(u8, raw, '~') != null))
+		allocator.alloc(u8, raw.len) catch return error.OutOfMemory
+	else
+		&.{};
+	defer allocator.free(scratch);
+	var remaining: []u8 = scratch;
 	var it = std.mem.splitScalar(u8, raw, 0);
 	while (it.next()) |native| {
 		if (native.len == 0) continue;
-		const logical = names.fromNative(which, native, .{ .raw = opts.raw_names }) orelse continue;
+		if (!opts.preserve_quarantine and names.isQuarantine(which, native)) continue;
+		const logical = names.fromNativeInto(which, native, .{ .raw = opts.raw_names }, remaining) orelse continue;
+		if (logical.ptr == remaining.ptr) remaining = remaining[logical.len..];
 		items.append(allocator, logical) catch return error.OutOfMemory;
 	}
 	std.mem.sort([]const u8, items.items, {}, bytesLess);

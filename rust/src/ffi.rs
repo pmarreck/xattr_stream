@@ -8,10 +8,14 @@
 //! `xs_buffer_free`.
 #![allow(clippy::missing_safety_doc, non_camel_case_types)]
 use crate::{dump, names, walk, Error, Options, Status};
+use crate as xs;
+use crate::names::Rejection::{ControlChar, EdgeWhitespaceOrDot, Empty, ForbiddenChar, InvalidNative, LinuxNamespace, NotUtf8, Reserved, TooLong};
 use std::ffi::{c_char, c_int, c_void};
 
 pub const XS_FLAG_NOFOLLOW: u32 = 1 << 0;
 pub const XS_FLAG_RAW_NAMES: u32 = 1 << 1;
+pub const XS_FLAG_NO_QUARANTINE: u32 = 1 << 2;
+pub const XS_FLAG_PRESERVE_QUARANTINE: u32 = 1 << 3;
 pub const XS_NAME_OK: c_int = 0;
 
 #[repr(C)]
@@ -42,8 +46,13 @@ const BUFFER_TOO_SMALL: c_int = Status::BufferTooSmall as c_int;
 
 unsafe fn options_from(o: *const xs_options) -> Options {
 	let Some(p) = o.as_ref() else { return Options::default() };
-	let max = if p.max_value_len == 0 { crate::DEFAULT_MAX_VALUE_LEN } else { usize::try_from(p.max_value_len).unwrap_or(usize::MAX) };
-	Options { follow_symlinks: p.flags & XS_FLAG_NOFOLLOW == 0, raw_names: p.flags & XS_FLAG_RAW_NAMES != 0, max_value_len: max }
+	let max = if p.max_value_len == 0 { xs::DEFAULT_MAX_VALUE_LEN } else { usize::try_from(p.max_value_len).unwrap_or(usize::MAX) };
+	Options {
+		follow_symlinks: p.flags & XS_FLAG_NOFOLLOW == 0,
+		raw_names: p.flags & XS_FLAG_RAW_NAMES != 0,
+		preserve_quarantine: p.flags & (XS_FLAG_NO_QUARANTINE | XS_FLAG_PRESERVE_QUARANTINE) == XS_FLAG_PRESERVE_QUARANTINE,
+		max_value_len: max,
+	}
 }
 
 /// (ptr, len) to a slice; NULL is legal only with len 0.
@@ -72,7 +81,7 @@ pub unsafe extern "C" fn xs_set(path: *const c_char, path_len: usize, name: *con
 	let Some(p) = slice(path, path_len) else { return INVALID_PATH };
 	let Some(n) = slice(name, name_len) else { return INVALID_NAME };
 	let Some(v) = slice(value, value_len) else { return INVALID_ARGUMENT };
-	crate::set(p, n, v, &options_from(opts)).map_or_else(code, |()| OK)
+	xs::set(p, n, v, &options_from(opts)).map_or_else(code, |()| OK)
 }
 
 #[no_mangle]
@@ -80,7 +89,7 @@ pub unsafe extern "C" fn xs_size(path: *const c_char, path_len: usize, name: *co
 	let Some(o) = out_len.as_mut() else { return INVALID_ARGUMENT };
 	let Some(p) = slice(path, path_len) else { return INVALID_PATH };
 	let Some(n) = slice(name, name_len) else { return INVALID_NAME };
-	match crate::size(p, n, &options_from(opts)) {
+	match xs::size(p, n, &options_from(opts)) {
 		Ok(sz) => {
 			*o = sz as u64;
 			OK
@@ -101,7 +110,7 @@ pub unsafe extern "C" fn xs_get_into(path: *const c_char, path_len: usize, name:
 	} else {
 		std::slice::from_raw_parts_mut(buf.cast::<u8>(), buf_cap)
 	};
-	match crate::get_into(p, n, dst, &options_from(opts)) {
+	match xs::get_into(p, n, dst, &options_from(opts)) {
 		Ok(got) => {
 			*o = got;
 			OK
@@ -116,7 +125,7 @@ pub unsafe extern "C" fn xs_get(path: *const c_char, path_len: usize, name: *con
 	*o = xs_buffer { data: std::ptr::null_mut(), len: 0, cap: 0 };
 	let Some(p) = slice(path, path_len) else { return INVALID_PATH };
 	let Some(n) = slice(name, name_len) else { return INVALID_NAME };
-	match crate::get(p, n, &options_from(opts)) {
+	match xs::get(p, n, &options_from(opts)) {
 		Ok(v) => {
 			give(o, v);
 			OK
@@ -129,7 +138,7 @@ pub unsafe extern "C" fn xs_get(path: *const c_char, path_len: usize, name: *con
 pub unsafe extern "C" fn xs_remove(path: *const c_char, path_len: usize, name: *const c_char, name_len: usize, opts: *const xs_options) -> c_int {
 	let Some(p) = slice(path, path_len) else { return INVALID_PATH };
 	let Some(n) = slice(name, name_len) else { return INVALID_NAME };
-	crate::remove(p, n, &options_from(opts)).map_or_else(code, |()| OK)
+	xs::remove(p, n, &options_from(opts)).map_or_else(code, |()| OK)
 }
 
 #[no_mangle]
@@ -139,7 +148,7 @@ pub unsafe extern "C" fn xs_list(path: *const c_char, path_len: usize, opts: *co
 	*o = xs_buffer { data: std::ptr::null_mut(), len: 0, cap: 0 };
 	*c = 0;
 	let Some(p) = slice(path, path_len) else { return INVALID_PATH };
-	match crate::list(p, &options_from(opts)) {
+	match xs::list(p, &options_from(opts)) {
 		Ok(names) => {
 			*c = names.len();
 			let mut packed = Vec::with_capacity(names.iter().map(|n| n.len() + 1).sum());
@@ -166,7 +175,7 @@ pub unsafe extern "C" fn xs_buffer_free(buf: *mut xs_buffer) {
 #[no_mangle]
 pub unsafe extern "C" fn xs_limits(path: *const c_char, path_len: usize) -> i64 {
 	match slice(path, path_len) {
-		Some(p) => crate::limits(p),
+		Some(p) => xs::limits(p),
 		None => -1,
 	}
 }
@@ -175,7 +184,7 @@ pub unsafe extern "C" fn xs_limits(path: *const c_char, path_len: usize) -> i64 
 pub unsafe extern "C" fn xs_native_name(name: *const c_char, name_len: usize, opts: *const xs_options, out: *mut c_char, out_cap: usize, out_len: *mut usize) -> c_int {
 	let Some(o) = out_len.as_mut() else { return INVALID_ARGUMENT };
 	let Some(n) = slice(name, name_len) else { return INVALID_NAME };
-	let native = match crate::native_name(n, &options_from(opts)) {
+	let native = match xs::native_name(n, &options_from(opts)) {
 		Ok(v) => v,
 		Err(e) => return code(e),
 	};
@@ -195,11 +204,10 @@ pub unsafe extern "C" fn xs_native_name(name: *const c_char, name_len: usize, op
 #[no_mangle]
 pub unsafe extern "C" fn xs_validate_name(name: *const c_char, name_len: usize, opts: *const xs_options) -> c_int {
 	let Some(n) = slice(name, name_len) else { return names::Rejection::InvalidNative as c_int };
-	names::classify(crate::OS, n, options_from(opts).raw_names).map_or(XS_NAME_OK, |r| r as c_int)
+	names::classify(xs::OS, n, options_from(opts).raw_names).map_or(XS_NAME_OK, |r| r as c_int)
 }
 
 fn rejection_from_code(code: c_int) -> Option<names::Rejection> {
-	use names::Rejection::*;
 	[Empty, TooLong, ControlChar, ForbiddenChar, Reserved, NotUtf8, EdgeWhitespaceOrDot, LinuxNamespace, InvalidNative].into_iter().find(|r| *r as c_int == code)
 }
 
@@ -229,7 +237,6 @@ pub extern "C" fn xs_name_rejection_name(code: c_int) -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn xs_name_rejection_message(code: c_int) -> *const c_char {
-	use names::Rejection::*;
 	match rejection_from_code(code) {
 		None if code == XS_NAME_OK => cstr!("name is acceptable"),
 		None => cstr!("unknown name rejection code"),
@@ -237,7 +244,7 @@ pub extern "C" fn xs_name_rejection_message(code: c_int) -> *const c_char {
 		Some(TooLong) => cstr!("name is longer than 127 bytes"),
 		Some(ControlChar) => cstr!("name contains a control character or NUL"),
 		Some(ForbiddenChar) => cstr!("name contains one of / \\ : * ? \" < > |"),
-		Some(Reserved) => cstr!("name is reserved by the OS ($..., com.apple..., Zone.Identifier)"),
+		Some(Reserved) => cstr!("name is reserved by the OS ($..., Zone.Identifier)"),
 		Some(NotUtf8) => cstr!("name is not valid UTF-8"),
 		Some(EdgeWhitespaceOrDot) => cstr!("name has leading/trailing space or a trailing dot"),
 		Some(LinuxNamespace) => cstr!("the user. prefix is reserved: on Linux the library applies the user. namespace itself, so pass the name without it (or use raw names)"),
@@ -247,12 +254,12 @@ pub extern "C" fn xs_name_rejection_message(code: c_int) -> *const c_char {
 
 #[no_mangle]
 pub unsafe extern "C" fn xs_is_display_text(bytes: *const c_void, len: usize) -> c_int {
-	slice(bytes, len).map_or(0, |b| c_int::from(crate::is_display_text(b)))
+	slice(bytes, len).map_or(0, |b| c_int::from(xs::is_display_text(b)))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn xs_is_utf8(bytes: *const c_void, len: usize) -> c_int {
-	slice(bytes, len).map_or(0, |b| c_int::from(crate::is_utf8(b)))
+	slice(bytes, len).map_or(0, |b| c_int::from(xs::is_utf8(b)))
 }
 
 /// Walk a tree in breadth-first (0) or depth-first (1) order; max_depth < 0
@@ -310,7 +317,7 @@ pub extern "C" fn xs_status_name(s: c_int) -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn xs_last_os_error() -> i32 {
-	crate::last_os_error()
+	xs::last_os_error()
 }
 
 #[no_mangle]
@@ -320,7 +327,7 @@ pub extern "C" fn xs_version() -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn xs_target() -> *const c_char {
-	match crate::PLATFORM {
+	match xs::PLATFORM {
 		"linux-amd64" => cstr!("linux-amd64"),
 		"linux-arm64" => cstr!("linux-arm64"),
 		"macos-amd64" => cstr!("macos-amd64"),
@@ -332,7 +339,11 @@ pub extern "C" fn xs_target() -> *const c_char {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::{self as xs, names};
+	use super::{
+		rejection_from_code, xs_buffer, xs_buffer_free, xs_is_display_text, xs_is_utf8, xs_limits, xs_name_rejection_message,
+		xs_parse_dump_line, xs_set, xs_size, xs_status_name, xs_target, xs_version, xs_walk, INVALID_ARGUMENT, INVALID_NAME, INVALID_PATH,
+	};
 	use std::ffi::CStr;
 
 	#[test]
@@ -340,14 +351,14 @@ mod tests {
 		for code in -1..15 {
 			// SAFETY: every returned pointer is a static NUL-terminated string.
 			let s = unsafe { CStr::from_ptr(xs_status_name(code)) }.to_str().unwrap();
-			assert_eq!(s, crate::status_name(code));
+			assert_eq!(s, xs::status_name(code));
 		}
 		for r in 1..10 {
 			let msg = unsafe { CStr::from_ptr(xs_name_rejection_message(r)) }.to_str().unwrap();
 			assert_eq!(msg, names::rejection_message(rejection_from_code(r).unwrap()));
 		}
-		assert_eq!(unsafe { CStr::from_ptr(xs_target()) }.to_str().unwrap(), crate::PLATFORM);
-		assert_eq!(unsafe { CStr::from_ptr(xs_version()) }.to_str().unwrap(), crate::VERSION);
+		assert_eq!(unsafe { CStr::from_ptr(xs_target()) }.to_str().unwrap(), xs::PLATFORM);
+		assert_eq!(unsafe { CStr::from_ptr(xs_version()) }.to_str().unwrap(), xs::VERSION);
 	}
 
 	#[test]

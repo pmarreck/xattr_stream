@@ -56,6 +56,20 @@ int main(void) {
 	CHECK(xs_remove(path, strlen(path), "probe", 5, NULL) == XS_OK, "xs_remove");
 	CHECK(xs_remove(path, strlen(path), "probe", 5, NULL) == XS_MISSING, "remove again is missing");
 	CHECK(xs_size(path, strlen(path), "probe", 5, NULL, &len) == XS_MISSING, "size after remove");
+	const char *q = "com.apple.quarantine";
+	const char marker[] = "0081;12345678;Test;";
+	xs_options filtered = { 0, 0 };
+	xs_options preserve = { XS_FLAG_PRESERVE_QUARANTINE, 0 };
+	CHECK(xs_set(path, strlen(path), q, strlen(q), marker, sizeof marker - 1, &preserve) == XS_OK, "set quarantine");
+	CHECK(xs_size(path, strlen(path), q, strlen(q), &filtered, &len) == XS_MISSING, "filtered size");
+	CHECK(xs_get(path, strlen(path), q, strlen(q), &filtered, &b) == XS_MISSING, "filtered get");
+	CHECK(xs_get_into(path, strlen(path), q, strlen(q), small, sizeof small, &filtered, &got) == XS_MISSING, "filtered get_into");
+	CHECK(xs_list(path, strlen(path), &filtered, &names, &count) == XS_OK && count == 0, "filtered list");
+	xs_buffer_free(&names);
+	CHECK(xs_size(path, strlen(path), q, strlen(q), &preserve, &len) == XS_OK && len == sizeof marker - 1, "filter preserves source");
+	CHECK(xs_set(path, strlen(path), q, strlen(q), marker, sizeof marker - 1, NULL) == XS_OK, "remove on restore");
+	CHECK(xs_size(path, strlen(path), q, strlen(q), &preserve, &len) == XS_MISSING, "destination clear");
+	CHECK(xs_set(path, strlen(path), q, strlen(q), marker, sizeof marker - 1, &filtered) == XS_OK, "repeat restore");
 	CHECK(strcmp(xs_version(), XS_VERSION) == 0, "version matches header");
 
 	remove(path);

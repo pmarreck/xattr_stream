@@ -30,3 +30,9 @@ limits and evidence: docs/plan_context/.
 - [x] Windows: readers never see a partial stream write (share-mode serialization with bounded retry); concurrency test 40/40 natively (done 2026-10-21 16:55 EDT)
 - [x] Approved both: GitHub Actions on macOS ARM, Windows x64/ARM, Linux ARM; scoped throwaway signing identity on the Mac (decided 2026-10-21 16:47 EDT)
 - [x] Git history kept as is; privacy rule applies to current and future content (decided 2026-10-21 16:47 EDT)
+- [x] Keep --preserve-quarantine working on dump and load and test option detection before --version in both CLIs. (impact: 5, exposure: 5, upfront: 1, carrying: 1, id: 01a28d29a4f274488bcbbb2bc06c96d7, done: 2026-12-19T02:17:26.487155968-05:00)
+
+## Ideas
+
+- Support opt-in restoration onto owned read-only Linux files and directories for archive consumers. The CLI maintainer should reproduce XS_PERMISSION with --nofollow load --root on 0444 and 0555 targets, design descriptor-based updates that never follow symlinks and restore exact modes on failure, and test before enabling permission changes. Preserve the existing JSONL contract. (impact: 5, exposure: 5, upfront: 6, carrying: 5, id: 01a28cabd5317b0aac9b26da4c5a0859)
+- Assess recursive dump exit 3 for exclusively XS_UNSUPPORTED failures. CLI maintainer to qualify the exit-code change against existing consumers first, reproduce under Linux Nix seccomp with --json --nofollow dump -r and keep mixed errors at exit 1 in both implementations. (impact: 5, exposure: 5, upfront: 3, carrying: 1, id: 01a28d26e95a7a0eb382305f99f8a070)

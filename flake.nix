@@ -33,7 +33,7 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         zig = zig-overlay.packages.${system}."0.16.0";
-        version = "0.2.0";
+        version = "0.3.0";
         # Package sources leave out CANONICAL_IMPL, which only tells ./build
         # which CLI to publish, so `./build canonize` rebuilds nothing (see
         # checks.selector-outside-sources).

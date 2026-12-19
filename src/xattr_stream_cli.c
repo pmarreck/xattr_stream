@@ -260,8 +260,11 @@ static void usage(FILE *out) {
 		"Options (any order, before or after the command; -- ends options):\n"
 		"  --nofollow      operate on a symlink itself, not its target\n"
 		"  --raw           use native OS names (e.g. Linux user.x, macOS com.apple.x)\n"
-		"  --limit <n>     max value size in bytes for put/get (default 65536, the\n"
-		"                  smallest OS ceiling; macOS and NTFS allow more)\n"
+		"  --preserve-quarantine  read and store com.apple.quarantine\n"
+		"  --no-quarantine  omit on read, remove on matching write (default)\n"
+		"                   (aliases: --unquarantine, --dequarantine)\n"
+		"  --limit <n>     max value bytes for put, get, dump and load (default 65536,\n"
+		"                  subject to filesystem limits)\n"
 		"  --json          JSON on stdout for len/lst/limits and JSON errors on stderr;\n"
 		"                  dump writes one {\"path\",\"xattrs\"} object per file per line,\n"
 		"                  values always printable-binary (the format load reads)\n"
@@ -299,9 +302,10 @@ static void usage(FILE *out) {
 		"Children are visited in bytewise order; symlinks are listed but never entered.\n"
 		"\n"
 		"Names: 1..127 bytes UTF-8, no control chars or / \\ : * ? \" < > |, no\n"
-		"leading/trailing space or trailing dot, not $..., com.apple..., Zone.Identifier,\n"
+		"leading/trailing space or trailing dot, not $..., Zone.Identifier,\n"
 		"and not starting with user. (Linux stores every name as user.<name> itself;\n"
 		"macOS and Windows NTFS streams store it verbatim).\n"
+		"Apple keys allow colons. Linux and Windows escape them in native names.\n"
 		"Values over 3916 bytes draw a warning: ext4 without ea_inode keeps all of a\n"
 		"file's attributes in one 4 KiB block, which holds 3916 bytes of value next to\n"
 		"the longest valid name.\n"
@@ -1261,6 +1265,11 @@ int main(int argc, char **argv) {
 			}
 			if (strcmp(a, "--nofollow") == 0) { o.xs.flags |= XS_FLAG_NOFOLLOW; continue; }
 			if (strcmp(a, "--raw") == 0) { o.xs.flags |= XS_FLAG_RAW_NAMES; continue; }
+			if (strcmp(a, "--preserve-quarantine") == 0) { o.xs.flags |= XS_FLAG_PRESERVE_QUARANTINE; continue; }
+			if (strcmp(a, "--no-quarantine") == 0 || strcmp(a, "--unquarantine") == 0 || strcmp(a, "--dequarantine") == 0) {
+				o.xs.flags &= ~(uint32_t)XS_FLAG_PRESERVE_QUARANTINE;
+				continue;
+			}
 			if (strcmp(a, "--json") == 0) { o.json = 1; continue; }
 			if (strcmp(a, "--quiet") == 0) { o.quiet = 1; continue; }
 			if (strcmp(a, "-r") == 0 || strcmp(a, "--recurse") == 0) { o.recurse = 1; continue; }

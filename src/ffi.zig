@@ -77,6 +77,8 @@ fn rejectionFromCode(code: c_int) ?xs.names.Rejection {
 
 pub const XS_FLAG_NOFOLLOW: u32 = 1 << 0;
 pub const XS_FLAG_RAW_NAMES: u32 = 1 << 1;
+pub const XS_FLAG_NO_QUARANTINE: u32 = 1 << 2;
+pub const XS_FLAG_PRESERVE_QUARANTINE: u32 = 1 << 3;
 
 pub const xs_options = extern struct {
 	flags: u32,
@@ -118,6 +120,7 @@ fn optionsFrom(o: ?*const xs_options) xs.Options {
 	return .{
 		.follow_symlinks = (p.flags & XS_FLAG_NOFOLLOW) == 0,
 		.raw_names = (p.flags & XS_FLAG_RAW_NAMES) != 0,
+		.preserve_quarantine = (p.flags & (XS_FLAG_NO_QUARANTINE | XS_FLAG_PRESERVE_QUARANTINE)) == XS_FLAG_PRESERVE_QUARANTINE,
 		.max_value_len = max,
 	};
 }
