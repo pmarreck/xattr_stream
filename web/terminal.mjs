@@ -10,6 +10,15 @@ export async function terminal(element, execute) {
   const focus = term.focus
   term.focus = () => {}
   try { term.open(element) } finally { term.focus = focus }
+  // Ghostty accepts input on both the editable host and its keyboard textarea.
+  const syncCursor = () => {
+    term.options.cursorBlink = document.hasFocus() && element.matches(':focus-within')
+  }
+  element.addEventListener('focusin', syncCursor)
+  element.addEventListener('focusout', syncCursor)
+  window.addEventListener('focus', syncCursor)
+  window.addEventListener('blur', syncCursor)
+  syncCursor()
   const fit = () => term.resize(Math.max(20, Math.min(88, Math.floor(element.clientWidth / 9))), 6)
   fit()
   new ResizeObserver(fit).observe(element)

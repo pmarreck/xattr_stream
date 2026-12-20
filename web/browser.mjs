@@ -35,6 +35,73 @@ function send(method,params={},sessionId) {
   })
 }
 
+// Advance only Ghostty 0.4's blink timer. Its renderer and animation frames stay real.
+function installBlinkClock() {
+  const start = window.setInterval, stop = window.clearInterval
+  const ticks = new Map()
+  let id = 0
+  window.setInterval = (tick, ms, ...args) => {
+    if (ms !== 530) return start(tick, ms, ...args)
+    ticks.set(--id, tick)
+    return id
+  }
+  window.clearInterval = key => {
+    if (!ticks.delete(key)) stop(key)
+  }
+  window.blockFrames = async (count = 3) => {
+    const canvas = document.querySelector('#tty canvas')
+    const frames = []
+    for (let i = 0; i < count; i++) {
+      if (i) for (const tick of ticks.values()) tick()
+      await new Promise(requestAnimationFrame)
+      const data = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+      // The cursor's gold (#f0cc09) differs from the prompt's yellow.
+      let pixels = 0
+      for (let p = 0; p < data.length; p += 4) {
+        if (data[p] === 240 && data[p+1] === 204 && data[p+2] === 9) pixels++
+      }
+      frames.push(pixels > 48)
+    }
+    return frames
+  }
+}
+
+async function checkCursor(js, focused) {
+  const transparent = 'rgba(0, 0, 0, 0)'
+  const blink = [true,false,true], steady = [true,true,true]
+  const actual = await js(`(async () => {
+    const tty = el('tty'), keyboard = tty.querySelector('textarea'), bytes = el('bytes')
+    const caret = node => getComputedStyle(node).caretColor
+    const focus = node => node.focus({preventScroll:true})
+    const result = {host:caret(tty), keyboard:caret(keyboard), field:caret(bytes)!=='${transparent}',
+      initial:await blockFrames()}
+    focus(tty)
+    result.focused = await blockFrames()
+    focus(keyboard)
+    result.keyboardActive = document.activeElement === keyboard
+    // Blur on the off frame so leaving an invisible cursor frozen fails too.
+    result.nested = await blockFrames(2)
+    // Model losing window activation without moving focus to another field.
+    document.hasFocus = () => false
+    window.dispatchEvent(new Event('blur'))
+    result.inactive = await blockFrames()
+    delete document.hasFocus
+    window.dispatchEvent(new Event('focus'))
+    result.reactivated = await blockFrames()
+    focus(bytes)
+    result.blurred = await blockFrames()
+    focus(tty)
+    result.refocused = await blockFrames()
+    if (!${focused}) tty.blur()
+    return result
+  })()`)
+  assert.deepEqual(actual, {
+    host:transparent, keyboard:transparent, field:true, initial:focused ? blink : steady,
+    focused:blink, keyboardActive:true, nested:[true,false], inactive:steady,
+    reactivated:blink, blurred:steady, refocused:blink
+  })
+}
+
 try {
   const {targetId} = await send('Target.createTarget',{url:'about:blank'})
   const {sessionId} = await send('Target.attachToTarget',{targetId,flatten:true})
@@ -54,6 +121,7 @@ try {
   await dom('Page.enable')
   await dom('Runtime.enable')
   await dom('Network.enable')
+  await dom('Page.addScriptToEvaluateOnNewDocument',{source:'('+installBlinkClock+')()'})
   for (const width of [1360,390,320]) {
     const desktop = width > 900, fallback = width === 320
     await dom('Emulation.setDeviceMetricsOverride',{width,height:desktop ? 1180 : 844,deviceScaleFactor:1,mobile:!desktop})
@@ -86,6 +154,7 @@ try {
     assert.equal(await js('!!document.querySelector("#tty textarea") && !el("terminal").hidden'),true)
     assert.equal(await js('el("tty").contains(document.activeElement)'),desktop)
     assert.equal(await js('scrollY'),0)
+    await checkCursor(js, desktop)
     await js('el("next").click()')
     assert.equal(await js('el("archive").open && el("json").textContent.includes("·ŻA") && !el("json").textContent.includes("quarantine")'),true)
     await js('el("next").click()')
@@ -116,6 +185,15 @@ try {
     assert.equal(await js('el("bytes").value==="00 ff 41" && !el("keep").checked && el("step").textContent==="0 / 4" && !el("json").textContent.includes("photo.jpg")'),true)
     console.log(width,'round trips, controls, focus and reset passed')
   }
+  await dom('Emulation.setDeviceMetricsOverride',{width:1360,height:900,deviceScaleFactor:1,mobile:false})
+  await dom('Emulation.setTouchEmulationEnabled',{enabled:false})
+  const fragmentLoaded = new Promise(resolve => { onLoad = resolve })
+  await dom('Page.navigate',{url:url+'#cli'})
+  await fragmentLoaded
+  await js('window.runtime')
+  assert.equal(await js('location.hash === "#cli" && !document.querySelector("#tty").contains(document.activeElement)'),true)
+  assert.deepEqual(await js('blockFrames()'),[true,true,true])
+  console.log('Terminal caret colors, painted blink, blur, refocus and fragment focus passed')
   for (const request of requests) {
     if (request.startsWith("data:application/wasm;base64,AGFzbQ")) continue // embedded Ghostty
     const asset = new URL(request)
