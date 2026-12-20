@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#112739"/>
+  <g font-family="DejaVu Sans" fill="#f6f5ef">
+    <text x="78" y="152" font-size="93" font-weight="bold">xattr<tspan fill="#d3fa83">_</tspan>stream</text>
+    <text x="82" y="246" font-size="48">Take file metadata with you.</text>
+    <text x="85" y="313" font-size="36" fill="#8ee1df">macOS · Linux · Windows</text>
+    <path d="M90 463H1080" stroke="#8ee1df" stroke-width="5" stroke-dasharray="14 15"/>
+    <g transform="translate(825 80) scale(4)">
+      <path fill="#f6f5ef" d="M0 4Q0 0 4 0H45L65 20V77Q65 81 61 81H4Q0 81 0 77Z"/>
+      <path fill="#85b7c8" d="M45 0V20H65Z"/>
+      <rect x="8" y="27" width="49" height="44" rx="3" fill="#8ee1df"/>
+      <circle cx="43" cy="38" r="6" fill="#fff2a9"/>
+      <path d="M8 61L25 40L41 61L50 51L57 59V71H8Z" fill="#187a73"/>
+      <path d="M8 60L20 53L40 66L57 59V71H8Z" fill="#184b5d"/>
+    </g>
+    <g fill="#d3fa83"><rect x="82" y="406" width="316" height="114" rx="18"/><rect x="794" y="406" width="316" height="114" rx="18"/></g>
+    <g font-size="50" font-family="DejaVu Sans Mono" font-weight="bold" fill="#112739">
+      <text x="119" y="481">00 ff 41</text><text x="831" y="481">00 ff 41</text>
+    </g>
+    <path d="M550 464H655L628 438M655 464L628 490" fill="none" stroke="#fff" stroke-width="9"/>
+  </g>
+</svg>

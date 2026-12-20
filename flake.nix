@@ -315,6 +315,7 @@
           default = native;
           inherit native cross rust;
           rust-cross = rustCross;
+          pages = import ./web/pages.nix { inherit pkgs src zig zigEnv; };
         };
 
         checks = {

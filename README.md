@@ -2,11 +2,29 @@
 
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fxattr_stream.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 
-Cross-platform, binary-safe byte attributes on files and directories. One
-library (Zig core behind a C ABI), one CLI, one name grammar, one error
-taxonomy on Linux, macOS and Windows. Usable from C, Rust, Zig and LuaJIT.
-A second, pure-Rust implementation in `rust/` exports the same C ABI and
-ships the same CLI as `xattr-stream-rs` (see "Rust implementation").
+**Keep file metadata intact when moving files between macOS, Linux and Windows.**
+xattr_stream gives you a consistent, binary-safe interface to extended
+attributes (xattrs) and NTFS alternate data streams through a [CLI](#cli),
+native Zig and Rust APIs, and a [C ABI](#library) for C, LuaJIT and other
+FFI clients.
+
+Use `dump --json` to save the attributes, move the files separately, then
+`load` to restore them. The Zig and [Rust](#rust-implementation) CLIs share
+the same dump format. Try this in an empty directory on a filesystem that
+supports attributes. The three bytes include a NUL and an invalid UTF-8 byte.
+
+```sh
+mkdir restored
+touch photo.jpg restored/photo.jpg
+printf '\000\377A' | xattr-stream put photo.jpg sample
+xattr-stream dump --json photo.jpg > attrs.jsonl
+xattr-stream load --root restored attrs.jsonl
+xattr-stream dump --hex restored/photo.jpg
+# sample    00ff41
+```
+
+By default, dumps omit `com.apple.quarantine`. To keep it, pass
+`--preserve-quarantine` to both [dump and load](#apple-metadata-and-quarantine).
 
 | OS | Mechanism | Native form of logical name `k` |
 |---|---|---|
@@ -380,6 +398,11 @@ copies, and are what Windows itself uses for per-file metadata
 reach `CreateFileW`, so `:`, `\` and `/` can never turn a name into a path.
 
 ## Build and test
+
+Build the interactive README with `nix build .#pages -o .nix-out/pages`.
+Open `.nix-out/pages/README.html` offline or run `node web/browser.mjs`
+with Node.js 22.4 or newer and Chromium on your PATH to exercise it. The Nix build
+tests all nine source and destination pairs with both quarantine policies.
 
 Platforms are named `<OS>-<ARCH>` (PF): OS is `linux`, `macos` or `mswin`,
 ARCH is `amd64` or `arm64`, giving six platforms. Commands are published in

@@ -149,6 +149,7 @@ fn makeArtifacts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 }
 
 pub fn build(b: *std.Build) void {
+	addPages(b);
 	const target = b.standardTargetOptions(.{ .default_target = defaultTarget() });
 	const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseFast)") orelse .ReleaseFast;
 
@@ -213,4 +214,22 @@ pub fn build(b: *std.Build) void {
 			.pdb_dir = .disabled,
 		}).step);
 	}
+}
+
+fn addPages(b: *std.Build) void {
+	const wasm = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+	const pb = b.dependency("printable_binary", .{ .target = wasm, .optimize = std.builtin.OptimizeMode.ReleaseSmall });
+	const demo = b.addExecutable(.{
+		.name = "attributes",
+		.root_module = b.createModule(.{
+			.root_source_file = b.path("src/pages.zig"),
+			.target = wasm,
+			.optimize = .ReleaseSmall,
+			.imports = &.{.{ .name = "printable_binary", .module = pb.module("printable_binary") }},
+		}),
+	});
+	demo.entry = .disabled;
+	demo.rdynamic = true;
+	const install = b.addInstallArtifact(demo, .{});
+	b.step("pages-wasm", "Build the browser metadata adapter").dependOn(&install.step);
 }
