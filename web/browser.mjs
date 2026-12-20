@@ -1,3 +1,4 @@
+import {verifyRenderer} from './shared/ghostty/v1/renderer-check.mjs'
 // Run against the Nix output or pass the public URL. Chromium runs with a fresh profile.
 import {spawn} from 'node:child_process'
 import fs from 'node:fs'
@@ -15,6 +16,7 @@ const browser = spawn('chromium', [
 ],{stdio:['ignore','ignore','ignore','pipe','pipe']})
 
 let id = 0, buffer = '', onLoad
+const errors = []
 const callbacks = new Map(), requests = new Set()
 browser.stdio[4].setEncoding('utf8').on('data',data => {
   buffer += data
@@ -23,7 +25,8 @@ browser.stdio[4].setEncoding('utf8').on('data',data => {
     buffer = buffer.slice(i+1)
     if (msg.method === 'Page.loadEventFired') onLoad?.()
     if (msg.method === 'Network.requestWillBeSent') requests.add(msg.params.request.url)
-    if (msg.method === 'Runtime.exceptionThrown') console.error(msg.params.exceptionDetails.exception?.description)
+    if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text)
+    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type==='error') errors.push(msg.params.args.map(a=>a.value))
     callbacks.get(msg.id)?.(msg)
     callbacks.delete(msg.id)
   }
@@ -35,24 +38,15 @@ function send(method,params={},sessionId) {
   })
 }
 
-// Advance only Ghostty 0.4's blink timer. Its renderer and animation frames stay real.
+// Drive only elapsed time. Ghostty still paints real animation frames.
 function installBlinkClock() {
-  const start = window.setInterval, stop = window.clearInterval
-  const ticks = new Map()
-  let id = 0
-  window.setInterval = (tick, ms, ...args) => {
-    if (ms !== 530) return start(tick, ms, ...args)
-    ticks.set(--id, tick)
-    return id
-  }
-  window.clearInterval = key => {
-    if (!ticks.delete(key)) stop(key)
-  }
+  window.clock = 0
+  performance.now = () => window.clock
   window.blockFrames = async (count = 3) => {
     const canvas = document.querySelector('#tty canvas')
     const frames = []
     for (let i = 0; i < count; i++) {
-      if (i) for (const tick of ticks.values()) tick()
+      if (i) window.clock += 500
       await new Promise(requestAnimationFrame)
       const data = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
       // The cursor's gold (#f0cc09) differs from the prompt's yellow.
@@ -211,6 +205,8 @@ try {
   }
   assert.match(await js('window.copied'),/^Type h/)
   console.log('Selecting prompt text preserved scroll position and copied the selection')
+  await verifyRenderer(js)
+  assert.deepEqual(errors,[])
   for (const request of requests) {
     if (request.startsWith("data:application/wasm;base64,AGFzbQ")) continue // embedded Ghostty
     const asset = new URL(request)

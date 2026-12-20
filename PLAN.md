@@ -11,7 +11,7 @@ limits and evidence: docs/plan_context/.
 - [ ] macOS: a qualified write boundary for the build-script tests, which `./test` reports as NOT RUN there (Bubblewrap is Linux-only)
 - [x] Bound cargo zigbuild and its libc subprocesses to NIX_BUILD_CORES on Linux using the inherited CPU list. Verified an eight-core build on a 128-CPU host and checked all six output targets. (done: 2026-12-19T00:01:25.331431707-05:00, id: 01a28cad1ddb7bf497de9c6b8f574667)
 - [x] Provide a reusable MIT Elm line editor with bounded ASCII input, split key sequences, insertion, history, paste and wrapped cursor coordinates. (impact: 10, exposure: 10, upfront: 4, carrying: 2, id: 01a294e2bb947dd9b9ded53dfb66a174, done: 2026-12-20T16:25:11.680885547-05:00)
-- [ ] Publish a Ghostty Web 0.4 adapter with a focus-aware cursor pulse, safe mounting, scrolled selection, resizing, disposal and painted browser tests. (impact: 10, exposure: 10, upfront: 5, carrying: 3, id: 01a294e2bbf87bb7bc033d166eabfd49)
+- [x] Publish a Ghostty Web 0.4 adapter with a focus-aware cursor pulse, safe mounting, scrolled selection, resizing, disposal and painted browser tests. (impact: 10, exposure: 10, upfront: 5, carrying: 3, id: 01a294e2bbf87bb7bc033d166eabfd49, done: 2026-12-20T18:14:40.489562506-05:00)
 - [ ] Move the interactive README to Elm, retain the WASM engine and static guide and test custom commands, errors, recovery and responsive layouts through 3440 pixels. (impact: 5, exposure: 10, upfront: 7, carrying: 4, id: 01a294e2bc3a72569b8745d102455ce6)
 
 ## Recently done
