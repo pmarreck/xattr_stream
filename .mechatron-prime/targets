@@ -2,6 +2,7 @@
 # output of this repository's flake (see `nix flake show`).
 packages.x86_64-linux.default
 packages.x86_64-linux.pages
+checks.x86_64-linux.test-elm
 packages.x86_64-linux.cross
 checks.x86_64-linux.test-zig
 checks.x86_64-linux.test-cli

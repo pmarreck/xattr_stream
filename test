@@ -155,6 +155,7 @@ flake_eval() {
 }
 have nix && step "flake evaluates for all four Nix systems" flake_eval
 have nix && step "interactive README and WebAssembly round trips" nix build --no-link .#pages
+have nix && step "Elm editor, optimized compilation and review" nix build --no-link .#elm-checks
 
 # The build-script tests run ./build in disposable projects with fake
 # builders, confined by scripts/run-isolated (Bubblewrap, Linux only):

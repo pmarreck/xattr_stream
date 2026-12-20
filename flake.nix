@@ -37,10 +37,17 @@
         # Package sources leave out CANONICAL_IMPL, which only tells ./build
         # which CLI to publish, so `./build canonize` rebuilds nothing (see
         # checks.selector-outside-sources).
-        src = pkgs.lib.cleanSourceWith {
+        projectSrc = pkgs.lib.cleanSourceWith {
           src = pkgs.lib.cleanSource ./.;
           filter = path: type: path != toString ./CANONICAL_IMPL;
         };
+        # The interactive guide has its own build and tests. Its Elm packages
+        # and browser sources are not inputs of any native binary.
+        src = pkgs.lib.cleanSourceWith {
+          src = projectSrc;
+          filter = path: type: path != toString ./web && path != toString ./PLAN.md;
+        };
+        elmChecks = import ./web/checks.nix { inherit pkgs; };
 
         # Zig dependencies (printable_binary) are fetched once into a
         # fixed-output derivation, then copied into the sandboxed builds'
@@ -315,10 +322,12 @@
           default = native;
           inherit native cross rust;
           rust-cross = rustCross;
-          pages = import ./web/pages.nix { inherit pkgs src zig zigEnv; };
+          pages = import ./web/pages.nix { inherit pkgs zig zigEnv; src = projectSrc; };
+          elm-checks = elmChecks;
         };
 
         checks = {
+          test-elm = elmChecks;
           # CANONICAL_IMPL is tracked (Nix sees it) and holds a declared
           # implementation, but stays out of the package sources, so changing
           # it cannot rebuild a package.
