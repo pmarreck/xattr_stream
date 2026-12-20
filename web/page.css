@@ -46,7 +46,8 @@ button:disabled{opacity:.6;cursor:default}
 #next{color:var(--ink);background:var(--lime);font-weight:bold}
 #next:hover{background:#e5ffb0}
 .terminal{border-top:1px solid #476070;margin-top:20px;padding-top:12px}
-#tty{height:126px;overflow:hidden;margin:9px 0;border-bottom:2px solid transparent}
+/* Keep Ghostty's absolutely positioned keyboard input beside its canvas on focus. */
+#tty{position:relative;height:126px;overflow:hidden;margin:9px 0;border-bottom:2px solid transparent}
 #tty,#tty [contenteditable],#tty textarea{caret-color:transparent}
 #tty:focus-within{border-color:var(--lime)}
 .plot{background-color:#193b50;background-image:radial-gradient(#2c5265 1px,transparent 1px);background-size:17px 17px}

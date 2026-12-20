@@ -194,6 +194,23 @@ try {
   assert.equal(await js('location.hash === "#cli" && !document.querySelector("#tty").contains(document.activeElement)'),true)
   assert.deepEqual(await js('blockFrames()'),[true,true,true])
   console.log('Terminal caret colors, painted blink, blur, refocus and fragment focus passed')
+  // A click also focuses Ghostty's hidden keyboard input. It must not scroll
+  // the terminal out from under a drag when entering via the README link.
+  await js(`Object.defineProperty(navigator,'clipboard',{
+    value:{writeText:async text => { window.copied = text }}
+  }); location.hash = 'demo'`)
+  await ready('Math.abs(document.getElementById("demo").getBoundingClientRect().top) < 1')
+  const [x,y,initialScroll] = await js(`(() => {
+    const rect = document.querySelector('#tty canvas').getBoundingClientRect()
+    return [rect.left+3,rect.top+7,scrollY]
+  })()`)
+  assert(initialScroll > 0)
+  for (const [type,offset] of [['mousePressed',0],['mouseMoved',55],['mouseReleased',55]]) {
+    await dom('Input.dispatchMouseEvent',{type,x:x+offset,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1})
+    assert.equal(await js('scrollY'),initialScroll,'Terminal drag moved the page on '+type)
+  }
+  assert.match(await js('window.copied'),/^Type h/)
+  console.log('Selecting prompt text preserved scroll position and copied the selection')
   for (const request of requests) {
     if (request.startsWith("data:application/wasm;base64,AGFzbQ")) continue // embedded Ghostty
     const asset = new URL(request)
