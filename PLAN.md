@@ -31,6 +31,7 @@ limits and evidence: docs/plan_context/.
 - [x] Approved both: GitHub Actions on macOS ARM, Windows x64/ARM, Linux ARM; scoped throwaway signing identity on the Mac (decided 2026-10-21 16:47 EDT)
 - [x] Git history kept as is; privacy rule applies to current and future content (decided 2026-10-21 16:47 EDT)
 - [x] Keep --preserve-quarantine working on dump and load and test option detection before --version in both CLIs. (impact: 5, exposure: 5, upfront: 1, carrying: 1, id: 01a28d29a4f274488bcbbb2bc06c96d7, done: 2026-12-19T02:17:26.487155968-05:00)
+- [x] Publish an interactive README on GitHub Pages and verify the live metadata round trip, mobile layout and script-free fallback. (commit: aa81132, impact: 5, exposure: 5, upfront: 4, carrying: 2, id: 01a293e4480d7c8585cbe1ec714af775, done: 2026-12-20T09:39:01.364037253-05:00)
 
 ## Ideas
 

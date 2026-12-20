@@ -26,6 +26,10 @@ xattr-stream dump --hex restored/photo.jpg
 By default, dumps omit `com.apple.quarantine`. To keep it, pass
 `--preserve-quarantine` to both [dump and load](#apple-metadata-and-quarantine).
 
+[Try the round trip in your browser](https://pmarreck.github.io/xattr_stream/README.html#demo).
+Choose two systems, edit the sample bytes and inspect the restored attributes.
+The demo uses two files in memory and never reads your files.
+
 | OS | Mechanism | Native form of logical name `k` |
 |---|---|---|
 | Linux | extended attributes (`user.*`) | `user.k` |
