@@ -12,7 +12,7 @@ export function openGhostty(term, host, options = {}) {
   term.options.cursorStyle = 'block'
   term.focus = () => {}
   try { term.open(host) } finally { term.focus = focus }
-  const adapter = attachGhostty(term, host, options)
+  const adapter = mountGhostty(term,host,options,true)
   let disposed = false
   return {...adapter,dispose() {
     if (disposed) return
@@ -79,6 +79,8 @@ function cursorPass(term, host, editable, now, signal) {
     // Blend a complete cursor cell (including its inverted glyph) over the
     // bare one, leaving other glyphs and the rest of the canvas untouched.
     const ctx = layer.ctx
+    ctx.resetTransform()
+    ctx.clearRect(0,0,cell.width,cell.height)
     ctx.setTransform(scale,0,0,scale,-px*scale,-py*scale)
     ctx.globalAlpha = 1
     draw.call(layer,x,y)
@@ -129,6 +131,10 @@ function promptGrid({output=[],prefix,text,cursor},cols,rows) {
 }
 
 export function attachGhostty(term,host,options={}) {
+  return mountGhostty(term,host,options,false)
+}
+
+function mountGhostty(term,host,options,fresh) {
   const {editable=true,onData,onPaste,onFit,autoFocus=false,now=()=>performance.now()} = options
   const rows = bounded(options.rows,term.rows)
   const min = bounded(options.minCols,1), max = bounded(options.maxCols,256)
@@ -167,10 +173,20 @@ export function attachGhostty(term,host,options={}) {
     term.write(grid)
   }
   function fit() {
-    if (signal.aborted || !host.clientWidth) return term.cols
+    if (signal.aborted) return term.cols
     const width = term.renderer.getMetrics().width
-    const cols = Math.max(min, Math.min(max, Math.floor(host.clientWidth/width)))
+    const cols = host.clientWidth
+      ? Math.max(min, Math.min(max, Math.floor(host.clientWidth/width)))
+      : term.cols
     if (term.cols!==cols || term.rows!==rows) term.resize(cols,rows)
+    // Ghostty 0.4.0 can reuse cells from a disposed instance, including
+    // on the initial resize. Clear before callers write, even on a hidden
+    // mount, and never clear an attached live session.
+    if (fresh) {
+      term.write('\x1b[3J\x1b[2J\x1b[H')
+      fresh = false
+    }
+    if (!host.clientWidth) return cols
     if (lastWidth!==cols) {
       lastWidth = cols
       if (frame) paint(frame)

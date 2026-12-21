@@ -34,7 +34,7 @@ export async function checkPulse(term, host, setTime) {
   for (const [i,expected] of [solid,half,bare,half,solid].entries()) {
     const actual = await sample(250*i)
     colors.push(actual)
-    assert(equals(actual,expected), 'cursor at '+250*i+'ms: '+actual+' expected '+expected)
+    assert(equals(actual,expected), 'cursor at '+250*i+'ms: '+actual+' expected '+expected+' at dpr '+renderer.devicePixelRatio+' cell '+term.wasmTerm.getLine(term.wasmTerm.getCursor().y)[term.wasmTerm.getCursor().x].codepoint+' canvas '+canvas.width+' '+canvas.clientWidth)
   }
   await sample(1500)
   host.blur()
@@ -50,14 +50,55 @@ export async function checkPulse(term, host, setTime) {
   // The block must include the character being edited, even at full opacity.
   term.write('M\b')
   await frame()
-  const {width,height} = renderer.getMetrics()
+  const {width,height,baseline} = renderer.getMetrics()
   const {x,y} = term.wasmTerm.getCursor()
-  const scale = canvas.width/canvas.clientWidth
-  const cell = canvas.getContext('2d').getImageData(x*width*scale,y*height*scale,width*scale,height*scale)
-  let ink = 0
-  for (let p=0;p<cell.data.length;p+=4) {
-    if (!equals(solid,cell.data.subarray(p,p+3))) ink++
+  const scale = renderer.devicePixelRatio
+  const glyph = document.createElement('canvas')
+  glyph.width = Math.ceil(width*scale)
+  glyph.height = Math.ceil(height*scale)
+  const ctx = glyph.getContext('2d')
+  const left = x*width*scale, top = y*height*scale
+  ctx.setTransform(scale,0,0,scale,-left,-top)
+  ctx.fillStyle = renderer.theme.cursor
+  ctx.fillRect(x*width,y*height,width,height)
+  ctx.font = renderer.fontSize+'px '+renderer.fontFamily
+  ctx.fillStyle = renderer.theme.cursorAccent
+  ctx.fillText('M',x*width,y*height+baseline)
+  // Start with the actual bare cell. A scaled canvas can have fractional
+  // cell edges, so sample the complete device-pixel rectangle around it.
+  const dx = left-Math.floor(left), dy = top-Math.floor(top)
+  const w = Math.ceil(dx+width*scale), h = Math.ceil(dy+height*scale)
+  const readCell = () => canvas.getContext('2d').getImageData(Math.floor(left),Math.floor(top),w,h)
+  const reference = document.createElement('canvas')
+  reference.width=w
+  reference.height=h
+  const overlay = reference.getContext('2d')
+  const draw = renderer.renderCursor
+  let sampled = false
+  renderer.renderCursor = function (...args) {
+    // The outer pixels may include adjacent rows at fractional zoom.
+    // Compare against the same bare frame, before Ghostty adds the block.
+    overlay.putImageData(readCell(),0,0)
+    overlay.drawImage(glyph,0,0,width*scale,height*scale,dx,dy,width*scale,height*scale)
+    sampled = true
+    return draw.apply(this,args)
   }
-  assert(ink>3 && ink<cell.width*cell.height/2,'cursor glyph missing')
+  try {
+    await sample(3500)
+  } finally {
+    renderer.renderCursor = draw
+  }
+  assert(sampled,'no cursor pass for the edited glyph')
+  const expected = overlay.getImageData(0,0,w,h).data
+  const actual = readCell().data
+  const ink = ctx.getImageData(0,0,glyph.width,glyph.height).data
+  let visible = 0
+  for (let p=0;p<ink.length;p+=4) {
+    if (ink[p+3]===255 && !equals(ink.subarray(p,p+3),solid)) visible++
+  }
+  assert(visible>3,'reference glyph has no visible ink')
+  for (let p=0;p<expected.length;p+=4) {
+    assert(equals(expected.subarray(p,p+3),actual.subarray(p,p+3)), 'cursor glyph mismatch at pixel '+p/4+' DPR '+scale)
+  }
   return colors
 }

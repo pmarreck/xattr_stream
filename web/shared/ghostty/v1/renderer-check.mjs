@@ -35,6 +35,41 @@ export async function verifyRenderer(js) {
     api.dispose()
     api.dispose()
     if (host.hasAttribute('contenteditable') || host.tabIndex!==-1) throw Error('Stale host attributes')
+    // A 15 px M can cover more than half its cell on a fallback font.
+    for (const fontSize of [15,16]) {
+      const probe = document.createElement('div')
+      document.body.append(probe)
+      const terminal = new GhosttyWeb.Terminal({cols:38,rows:4,fontSize,
+        theme:{background:'#132738',cursor:'#ffc600',cursorAccent:'#193549'}})
+      const mount = openGhostty(terminal,probe,{rows:4,minCols:38,maxCols:38,now:()=>time})
+      terminal.write('\\r\\ntest>')
+      try {
+        if (terminal.wasmTerm.getLine(1)[5].codepoint>32) throw Error('Cell carried over from a disposed terminal')
+        await checkPulse(terminal,probe,x=>time=x)
+      } finally {
+        mount.dispose()
+        probe.remove()
+      }
+    }
+    // The glyph check must still reject a blank block at the same size.
+    const control = document.createElement('div')
+    document.body.append(control)
+    const blank = new GhosttyWeb.Terminal({cols:38,rows:4,fontSize:15})
+    const session = openGhostty(blank,control,{rows:4,now:()=>time})
+    const normal = blank.renderer.renderCellText
+    blank.renderer.renderCellText = function (...args) {
+      if (this===blank.renderer) return normal.apply(this,args)
+    }
+    let detected = false
+    try { await checkPulse(blank,control,x=>time=x) }
+    catch (error) {
+      if (!error.message.includes('cursor glyph mismatch')) throw error
+      detected = true
+    } finally {
+      session.dispose()
+      control.remove()
+    }
+    if (!detected) throw Error('Blank block passed the glyph check')
     const passive = new GhosttyWeb.Terminal({cols:32,rows:3})
     const output = openGhostty(passive,host,{editable:false,rows:3})
     passive.write('display')

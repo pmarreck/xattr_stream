@@ -235,7 +235,10 @@ try {
   await ready('location.hash==="#cli"')
   await js('history.forward()')
   await ready('location.hash==="#demo"')
-  await verifyRenderer(js)
+  for (const deviceScaleFactor of [1,1.25,2]) {
+    await dom('Emulation.setDeviceMetricsOverride',{width:1360,height:900,deviceScaleFactor,mobile:false})
+    await verifyRenderer(js)
+  }
   await js('document.querySelector("#licenses summary").focus()')
   await press(dom,'Enter')
   await ready('document.getElementById("licenses").open')
