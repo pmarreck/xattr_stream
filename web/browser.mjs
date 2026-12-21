@@ -1,3 +1,4 @@
+import {editPrompt,checkCli,press} from './interaction.mjs'
 import {verifyRenderer} from './shared/ghostty/v1/renderer-check.mjs'
 // Run against the Nix output or pass the public URL. Chromium runs with a fresh profile.
 import {spawn} from 'node:child_process'
@@ -116,19 +117,20 @@ try {
   await dom('Runtime.enable')
   await dom('Network.enable')
   await dom('Page.addScriptToEvaluateOnNewDocument',{source:'('+installBlinkClock+')()'})
-  for (const width of [1360,390,320]) {
-    const desktop = width > 900, fallback = width === 320
-    await dom('Emulation.setDeviceMetricsOverride',{width,height:desktop ? 1180 : 844,deviceScaleFactor:1,mobile:!desktop})
+  for (const [width,fallback] of [[1360,false],[390,false],[3440,false],[320,false],[320,true]]) {
+    const desktop = width > 900
+    await dom('Emulation.setDeviceMetricsOverride',{width,height:width===3440 ? 1440 : desktop ? 1180 : 844,deviceScaleFactor:1,mobile:!desktop})
     await dom('Emulation.setTouchEmulationEnabled',{enabled:!desktop})
     await dom('Emulation.setScriptExecutionDisabled',{value:fallback})
     const loaded = new Promise(resolve => { onLoad = resolve })
-    const nav = await dom('Page.navigate',{url:url+'?w='+width})
+    const nav = await dom('Page.navigate',{url:url+'?w='+width+(fallback?"&static":"")})
     assert(!nav.errorText,nav.errorText)
     await loaded
     // Restore the test driver's ability to evaluate expressions after a scriptless load.
     if (fallback) await dom('Emulation.setScriptExecutionDisabled',{value:false})
-    assert.equal(await js('location.search'),'?w='+width)
-    await js('window.runtime')
+    assert.equal(await js('location.search'),'?w='+width+(fallback?"&static":""))
+    await js("window.setField=(id,value)=>{el(id).value=value; el(id).dispatchEvent(new Event('input',{bubbles:true}))};true")
+    if (!fallback) await ready('document.querySelector("#tty canvas") && document.getElementById("data")')
     await js('window.el = id => document.getElementById(id); true')
     assert.equal(await js('el("example").textContent.includes("00ff41") && !!el("library")'),true)
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'),true)
@@ -136,12 +138,15 @@ try {
     assert.equal(await js('el("fallback").hidden'),!fallback)
     assert.equal(await js('getComputedStyle(document.querySelector("summary")).cursor'),'pointer')
     const screenshot = async name => {
-      const {data} = await dom('Page.captureScreenshot',{captureBeyondViewport:true,clip:{x:0,y:0,width,height:desktop?1180:1900,scale:1}})
+      const {data} = await dom('Page.captureScreenshot',{captureBeyondViewport:true,clip:{x:0,y:0,width,height:width===3440?1440:desktop?1560:2900,scale:1}})
       fs.writeFileSync(profile+'/'+name+'.png', Buffer.from(data,'base64'))
     }
-    await screenshot('initial-'+width)
+    await screenshot((fallback?"static-":"initial-")+width)
+    assert.equal(await js('document.querySelector("footer a").href'),"https://usgraphics.com/products/berkeley-mono")
+    assert.equal(await js('getComputedStyle(document.querySelector("#licenses summary")).cursor'),'pointer')
     if (fallback) {
-      assert.equal(await js('typeof window.runtime'),'undefined')
+      assert.equal(await js('typeof window.runtime'), 'undefined')
+      assert.equal(await js('typeof Elm'), 'undefined')
       console.log(width,'static fallback passed')
       continue
     }
@@ -150,33 +155,51 @@ try {
     assert.equal(await js('scrollY'),0)
     await checkCursor(js, desktop)
     await js('el("next").click()')
+    await ready('el("step").textContent==="1 / 4"')
     assert.equal(await js('el("archive").open && el("json").textContent.includes("·ŻA") && !el("json").textContent.includes("quarantine")'),true)
     await js('el("next").click()')
+    await ready('el("step").textContent==="2 / 4"')
     assert.match(await js('el("message").textContent'),/without metadata/)
-    await js('el("next").click();el("next").click()')
+    await js('el("next").click()')
+    await ready('el("step").textContent==="3 / 4"')
+    await js('el("next").click()')
+    await ready('el("step").textContent==="4 / 4"')
     assert.match(await js('el("message").textContent'),/Verified 3/)
     await js('el("bytes").value="ff0";el("bytes").dispatchEvent(new Event("input"))')
+    await ready('el("run").disabled')
     assert.equal(await js('el("run").disabled'),true)
-    await js('el("bytes").value="00 fe 41";el("from").value=2;el("to").value=1;el("keep").click()')
-    if (desktop) {
-      await js('el("tty").focus()')
-      for (const key of ['r','u','n','Enter']) {
-        const enter = key === 'Enter'
-        await dom('Input.dispatchKeyEvent',{
-          type:'keyDown',key,code:enter ? key : 'Key'+key.toUpperCase(),
-          windowsVirtualKeyCode:enter ? 13 : key.toUpperCase().charCodeAt(0),text:enter ? '\r' : key
-        })
-        await dom('Input.dispatchKeyEvent',{type:'keyUp',key})
-      }
-    } else await js('el("run").click()')
+    await js('setField("bytes","00 fe 41");setField("from","2");setField("to","1");el("keep").click()')
+    await ready('!el("run").disabled && el("step").textContent==="0 / 4"')
+    if (width===1360) await editPrompt(js,dom,ready)
+    else await js('el("run").click()')
     await ready('el("step").textContent==="4 / 4"')
     assert.match(await js('el("message").textContent'),/Verified 4/)
     const result = await js('el("data").textContent')
     for (const key of ['00 fe 41','photo.jpg:com.apple.metadata꞉','com.apple.metadata:','com.apple.quarantine']) assert(result.includes(key),key)
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'),true)
     await screenshot('inspect-'+width)
+    if (width===1360) await checkCli(js,dom,ready)
     await js('el("reset").click()')
+    await ready('!el("run").disabled && el("step").textContent==="0 / 4"')
     assert.equal(await js('el("bytes").value==="00 ff 41" && !el("keep").checked && el("step").textContent==="0 / 4" && !el("json").textContent.includes("photo.jpg")'),true)
+    if (width===390) {
+      await dom('Emulation.setPageScaleFactor',{pageScaleFactor:1.5})
+      assert.equal(await js('visualViewport.scale'),1.5)
+      await dom('Emulation.setPageScaleFactor',{pageScaleFactor:1})
+      const [x,y] = await js(`(()=>{
+        const summary=el('licenses').querySelector('summary')
+        summary.scrollIntoView({block:'center'})
+        const r=summary.getBoundingClientRect(), y=r.top+r.height/2
+        for (const px of [r.left+3,r.right-3]) {
+          if(getComputedStyle(document.elementFromPoint(px,y)).cursor!=='pointer') throw Error('summary cursor')
+        }
+        return [r.left+4,y]
+      })()`)
+      await dom('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]})
+      await dom('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      await ready('el("licenses").open')
+      assert.equal(await js('getComputedStyle(document.querySelector("footer a")).display!=="none"'),true)
+    }
     console.log(width,'round trips, controls, focus and reset passed')
   }
   await dom('Emulation.setDeviceMetricsOverride',{width:1360,height:900,deviceScaleFactor:1,mobile:false})
@@ -184,7 +207,7 @@ try {
   const fragmentLoaded = new Promise(resolve => { onLoad = resolve })
   await dom('Page.navigate',{url:url+'#cli'})
   await fragmentLoaded
-  await js('window.runtime')
+  await ready('document.querySelector("#tty canvas") && document.getElementById("data")')
   assert.equal(await js('location.hash === "#cli" && !document.querySelector("#tty").contains(document.activeElement)'),true)
   assert.deepEqual(await js('blockFrames()'),[true,true,true])
   console.log('Terminal caret colors, painted blink, blur, refocus and fragment focus passed')
@@ -205,9 +228,28 @@ try {
   }
   assert.match(await js('window.copied'),/^Type h/)
   console.log('Selecting prompt text preserved scroll position and copied the selection')
+  await js('document.getElementById("copy").click()')
+  await ready('document.getElementById("copy").textContent==="Copied"')
+  assert.match(await js('window.copied'),/xattr-stream dump/)
+  await js('history.back()')
+  await ready('location.hash==="#cli"')
+  await js('history.forward()')
+  await ready('location.hash==="#demo"')
   await verifyRenderer(js)
+  await js('document.querySelector("#licenses summary").focus()')
+  await press(dom,'Enter')
+  await ready('document.getElementById("licenses").open')
+  const {identifier}=await dom('Page.addScriptToEvaluateOnNewDocument',{source:'window.WebAssembly=undefined'})
+  const reloaded=new Promise(resolve=>{onLoad=resolve})
+  await dom('Page.reload')
+  await reloaded
+  await ready('document.querySelector("#message")?.textContent.includes("WebAssembly command unavailable")')
+  assert.equal(await js('document.querySelector("#run").disabled && !document.querySelector("#fallback").hidden'),true)
+  await dom('Page.removeScriptToEvaluateOnNewDocument',{identifier})
   assert.deepEqual(errors,[])
+  const photo = 'data:image/svg+xml,'+encodeURIComponent(fs.readFileSync(new URL('./photo.svg',import.meta.url),'utf8').trim())
   for (const request of requests) {
+    if (request===photo) continue
     if (request.startsWith("data:application/wasm;base64,AGFzbQ")) continue // embedded Ghostty
     const asset = new URL(request)
     assert.equal(asset.origin,new URL(url).origin)

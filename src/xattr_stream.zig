@@ -32,7 +32,13 @@ pub const os: names.Os = switch (builtin.os.tag) {
 	else => @compileError("xattr_stream supports Linux, macOS and Windows only"),
 };
 
+/// The in-memory browser adapter can switch filesystems between invocations.
+pub fn currentOs() names.Os {
+	return if (builtin.os.tag == .wasi) adapter.platform() else os;
+}
+
 const adapter = switch (builtin.os.tag) {
+	.wasi => @import("pages_fs.zig"),
 	.linux => @import("linux.zig"),
 	.macos => @import("darwin.zig"),
 	.windows => @import("windows.zig"),
@@ -176,7 +182,7 @@ fn pathZ(path: []const u8, buf: *PathBuf) Error![:0]const u8 {
 /// Native (OS-level) spelling of a logical name on this OS, NUL-terminated
 /// into `buf` (at least `names.native_buf_len` bytes).
 pub fn nativeName(name: []const u8, opts: Options, buf: []u8) Error![:0]u8 {
-	return names.toNative(os, name, .{ .raw = opts.raw_names }, buf) catch return error.InvalidName;
+	return names.toNative(currentOs(), name, .{ .raw = opts.raw_names }, buf) catch return error.InvalidName;
 }
 
 /// Create or atomically replace (POSIX) the attribute. On Windows the stream
@@ -186,7 +192,7 @@ pub fn set(path: []const u8, name: []const u8, value: []const u8, opts: Options)
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
-	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) {
+	if (!opts.preserve_quarantine and names.isQuarantine(currentOs(), n)) {
 		adapter.remove(p, n, !opts.follow_symlinks) catch |err| {
 			if (err != error.Missing) return err;
 		};
@@ -202,7 +208,7 @@ pub fn size(path: []const u8, name: []const u8, opts: Options) Error!usize {
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
-	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
+	if (!opts.preserve_quarantine and names.isQuarantine(currentOs(), n)) return error.Missing;
 	return adapter.size(p, n, !opts.follow_symlinks);
 }
 
@@ -213,7 +219,7 @@ pub fn getInto(path: []const u8, name: []const u8, buf: []u8, opts: Options) Err
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
-	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
+	if (!opts.preserve_quarantine and names.isQuarantine(currentOs(), n)) return error.Missing;
 	const nofollow = !opts.follow_symlinks;
 	if (buf.len == 0) {
 		// A zero-length read is a size query on POSIX, so answer it explicitly.
@@ -229,7 +235,7 @@ pub fn get(allocator: std.mem.Allocator, path: []const u8, name: []const u8, opt
 	const n = try nativeName(name, opts, &nbuf);
 	var pbuf: PathBuf = undefined;
 	const p = try pathZ(path, &pbuf);
-	if (!opts.preserve_quarantine and names.isQuarantine(os, n)) return error.Missing;
+	if (!opts.preserve_quarantine and names.isQuarantine(currentOs(), n)) return error.Missing;
 	return getWith(adapter, allocator, p, n, !opts.follow_symlinks, opts.max_value_len);
 }
 
@@ -316,7 +322,7 @@ pub fn list(allocator: std.mem.Allocator, path: []const u8, opts: Options) Error
 	const p = try pathZ(path, &pbuf);
 	const raw = try adapter.listRaw(allocator, p, !opts.follow_symlinks);
 	defer allocator.free(raw);
-	return packLogical(allocator, raw, os, opts);
+	return packLogical(allocator, raw, currentOs(), opts);
 }
 
 fn bytesLess(_: void, a: []const u8, b: []const u8) bool {

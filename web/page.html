@@ -33,66 +33,23 @@
 <main id="top">
 <div class="intro">
   <div><h1>xattr<span>_</span>stream</h1>@@LEAD@@</div>
-  <div class="example"><div class="row"><b>Shell example</b><button id="copy" hidden>Copy commands</button></div>
+  <div class="example"><div class="row"><b>Shell example</b></div>
   <pre><code id="example">@@EXAMPLE@@</code></pre></div>
 </div>
 <div class="panel" id="demo">
-  <div class="row bar"><h2>Metadata round trip</h2><span id="state">Static example</span></div>
-  <div id="fallback"><p>The interactive demo requires JavaScript and WebAssembly. The shell example and reference work without them.</p></div>
-  <div id="live" hidden>
-  <div class="split">
-    <section class="controls" aria-label="Transfer controls">
-      <div class="row"><b class="label">01 / Sample tree</b><button id="reset">↺ Reset</button></div>
-      <div class="route">
-        <label>From<select id="from"></select></label>
-        <span aria-hidden="true">→</span>
-        <label>To<select id="to"></select></label>
-      </div>
-      <label for="bytes">photo.jpg · sample attribute in hex</label>
-      <input id="bytes" value="00 ff 41" maxlength="95" spellcheck="false" autocomplete="off" aria-describedby="hint">
-      <small id="hint">1–32 byte pairs. Changing a setting starts over.</small>
-      <label class="check"><input type="checkbox" id="keep"> Preserve com.apple.quarantine</label>
-      <div class="actions"><button id="next">1. Dump →</button><button id="run">Run all</button></div>
-      <div class="terminal" id="terminal">
-        <b class="label">Ghostty / demo commands</b>
-        <div id="tty"></div>
-        <small>Type <code>help</code> for commands or <code>run</code> to try all four steps.</small>
-      </div>
-    </section>
-    <section class="plot" aria-label="Transfer results">
-      <div class="row"><b class="label">02 / File inspector</b><span id="step"></span></div>
-      <svg viewBox="0 0 430 115" role="img" aria-label="Source, portable attributes, destination">
-        <defs>
-          <g id="file">
-            <path fill="#f6f5ef" d="M0 4Q0 0 4 0H45L65 20V77Q65 81 61 81H4Q0 81 0 77Z"/>
-            <path fill="#85b7c8" d="M45 0V20H65Z"/>
-            <rect x="8" y="27" width="49" height="44" rx="3" fill="#8ee1df"/>
-            <circle cx="43" cy="38" r="6" fill="#fff2a9"/>
-            <path d="M8 61L25 40L41 61L50 51L57 59V71H8Z" fill="#187a73"/>
-            <path d="M8 60L20 53L40 66L57 59V71H8Z" fill="#184b5d"/>
-          </g>
-        </defs>
-        <use href="#file" x="18" y="3"/>
-        <path d="M93 45H157M149 38L157 45L149 52M273 45H337M329 38L337 45L329 52" stroke="#a1bbb9" fill="none" stroke-width="2" stroke-dasharray="5 3"/>
-        <g id="packet"><rect x="169" y="24" width="92" height="42" rx="8" fill="#d3fa83"/><text x="215" y="51" fill="#112739" font-weight="bold">{ ··· }</text></g>
-        <use href="#file" id="dest" x="347" y="3"/>
-        <g fill="#fff"><text x="50" y="107" id="origin"></text><text x="215" y="107">attrs.jsonl</text><text x="380" y="107" id="arrival"></text></g>
-      </svg>
-      <div class="track"><span>Dump</span><span>Move</span><span>Restore</span><span>Inspect</span></div>
-      <p role="status" id="message"></p>
-      <div id="data"></div>
-      <details id="archive"><summary>View dump</summary><pre id="json">Run Dump to see the JSON Lines records.</pre></details>
-    </section>
-  </div>
-  <aside>This demo simulates two files, including <code>album/notes.txt</code>. Move copies the file tree without attributes. The Zig name mapper, dump parser and printable-binary codec run in WebAssembly. The terminal accepts demo commands only. No file access, uploads, persistent storage or OS permission or filesystem size checks. All values are synthetic. To keep quarantine on real files, use <code>--preserve-quarantine</code> on both dump and load.</aside>
+  <div id="app">
+    <div class="row bar"><h2>Metadata round trip</h2><span id="state">Static example</span></div>
+    <div id="fallback">The interactive demo needs JavaScript and WebAssembly. The shell example and reference work without them.</div>
+    <div id="live" hidden></div>
   </div>
 </div>
 <section id="guide"><h2>Try it in your shell</h2>@@SETUP@@ @@WARNING@@ @@TABLE@@</section>
 <article>@@REFERENCE@@</article>
 </main>
-<footer><span><a href="https://usgraphics.com/products/berkeley-mono">Berkeley Mono</a> by U.S. Graphics Company.</span><a href="#top">↑ Back to top</a><a href="https://github.com/pmarreck/xattr_stream">Source on GitHub ↗</a></footer>
 <details id="licenses"><summary>Runtime and licenses</summary><pre>@@LICENSES@@</pre></details>
+<footer><span><a href="https://usgraphics.com/products/berkeley-mono">Berkeley Mono</a> by U.S. Graphics Company.</span><a href="#top">↑ Back to top</a><a href="https://github.com/pmarreck/xattr_stream">Source on GitHub ↗</a></footer>
 <script>@@GHOSTTY@@</script>
+<script>@@ELM@@</script>
 <script type="module">@@APP@@</script>
 </body>
 </html>

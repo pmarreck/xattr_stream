@@ -1,0 +1,10 @@
+# Build the same entry point as the native CLI. WASI gets argv and byte
+# streams only. The page supplies the isolated filesystem implementation.
+set -eu
+pb=$1
+zig build-obj -target wasm32-wasi -O ReleaseSmall -lc \
+  --dep pb_ffi -Mroot=src/pages_cli.zig \
+  --dep ffi_allocator --dep character_map.txt -Mpb_ffi="$pb/src/zig/ffi.zig" \
+  -Mcharacter_map.txt="$pb/character_map.txt" -Mffi_allocator=src/pages_allocator.zig -femit-bin=abi.o
+zig cc -target wasm32-wasi -Oz -Iinclude -I"$pb/src" \
+  src/xattr_stream_cli.c abi.o -Wl,--max-memory=33554432 -o zig-out/bin/cli.wasm

@@ -21,7 +21,7 @@ const licenses = [
   ['xattr_stream','LICENSE'], ['printable-binary','printable-binary-LICENSE'],
   ['Zig 0.16.0','web/zig-LICENSE'], ['ghostty-web 0.4.0','package/LICENSE'], ['Ghostty','web/ghostty-LICENSE']
 ].map(([name,path]) => name+'\n\n'+read(path)).join('\n\n')
-const js = ['codec','tree','demo','shared/ghostty/v1/ghostty','terminal','app'].map(name => read('web/'+name+'.mjs')).join('\n')
+const js = ['codec','tree','demo','cli','engine','shared/ghostty/v1/ghostty','terminal','app'].map(name => read('web/'+name+'.mjs')).join('\n')
 const pieces = {
   URL:'https://pmarreck.github.io/xattr_stream/',
   DESCRIPTION:escape(description),
@@ -29,9 +29,9 @@ const pieces = {
   LEAD:html(lead), SETUP:html(setup), WARNING:html(warning), EXAMPLE:escape(example),
   TABLE:html(table), REFERENCE:html('## CLI\n'+reference),
   ICON:read('web/icon.svg').replace(/<\/?svg[^>]*>/g,''),
-  CSS:read('web/page.css'), LICENSES:escape(licenses),
+  CSS:read('web/page.css').replace('@@PHOTO@@',encodeURIComponent(read('web/photo.svg').trim())), LICENSES:escape(licenses+'\n\n'+read('web/elm-licenses')), ELM:read('web/elm.js'),
   GHOSTTY:read('package/dist/ghostty-web.umd.cjs'),
-  APP:js.replace('@@WASM@@',fs.readFileSync('zig-out/bin/attributes.wasm').toString('base64'))
+  APP:js.replace('@@CLI@@',fs.readFileSync('zig-out/bin/cli.wasm').toString('base64')).replace('@@WASM@@',fs.readFileSync('zig-out/bin/attributes.wasm').toString('base64'))
 }
 const page = read('web/page.html').replace(/@@([A-Z]+)@@/g,(_,key) => {
   assert(pieces[key], 'Missing '+key)

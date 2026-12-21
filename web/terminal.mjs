@@ -1,41 +1,49 @@
-// One bounded line of ASCII commands. No command ever leaves the page.
-export async function terminal(element, execute) {
-  await GhosttyWeb.init()
-  const term = new GhosttyWeb.Terminal({
-    cols: 36, rows: 6, fontSize: 14, scrollback: 60, fontFamily: ghosttyFont,
-    theme: {background:'#132738', foreground:'#ffffff', yellow:'#ffe50a', cursor:'#f0cc09'}
-  })
-  const adapter = openGhostty(term, element, {
-    rows:6, minCols:20, maxCols:88, autoFocus:true,
-    label:'Demo command. Type help for commands.'
-  })
-  window.addEventListener('pagehide',event => {
-    if (!event.persisted) adapter.dispose()
-  })
-  let line = ''
-  const prompt = () => term.write('\x1b[33mdemo> \x1b[0m')
-  function submit(command, echo = true) {
-    line = ''
-    if (echo) term.write('\r\x1b[2Kdemo> ' + command)
-    term.writeln('')
-    const result = execute(command)
-    if (command === 'reset') term.write('\x1b[3J\x1b[2J\x1b[H')
-    term.writeln(result.replaceAll('\n', '\r\n'))
-    prompt()
+// The custom element owns only the Ghostty mount. Elm owns the surrounding
+// DOM, the prompt's contents and every command transition.
+class Prompt extends HTMLElement {
+  #terminal
+  #frame
+  #lifetime
+
+  set frame(value) {
+    if (JSON.stringify(value)===JSON.stringify(this.#frame)) return
+    this.#frame = value
+    this.#terminal?.paint(value)
   }
-  term.onData(data => {
-    if (data.startsWith('\x1b')) return
-    for (const c of data.slice(0, 100)) {
-      if (c === '\r' || c === '\n') { submit(line.trim(), false); break }
-      if (c === '\x7f' || c === '\b') {
-        if (line) { line = line.slice(0,-1); term.write('\b \b') }
-      } else if (/^[a-z ]$/i.test(c) && line.length < Math.min(14, term.cols-7)) {
-        line += c
-        term.write(c)
-      }
+
+  async connectedCallback() {
+    const lifetime = this.#lifetime = new AbortController()
+    const send = (type,detail)=>this.dispatchEvent(new CustomEvent(type,{detail}))
+    try {
+      // Elm must finish its initial mount before receiving any synchronous failure.
+      await Promise.resolve()
+      if (lifetime.signal.aborted) return
+      if (!globalThis.WebAssembly) throw Error("WebAssembly unavailable")
+      await GhosttyWeb.init()
+      if (lifetime.signal.aborted) return
+      const host = document.createElement('div')
+      host.id = 'tty'
+      this.replaceChildren(host)
+      const term = new GhosttyWeb.Terminal({
+        cols:36, rows:6, fontSize:14, scrollback:60, fontFamily:ghosttyFont,
+        theme:{background:'#132738',foreground:'#ffffff',yellow:'#ffe50a',cursor:'#f0cc09'}
+      })
+      this.#terminal = openGhostty(term,host,{
+        autoFocus:true,rows:6,label:'Demo command. Type help for commands.',
+        onData:chunk=>send('keys',chunk.slice(0,1024)),
+        onPaste:chunk=>send('insert',chunk.slice(0,1024))
+      })
+      this.#terminal.paint(this.#frame)
+    } catch {
+      if (!lifetime.signal.aborted) send('unavailable','Ghostty unavailable. Use the argument field above.')
     }
-  })
-  term.writeln('Type help or run.')
-  prompt()
-  return submit
+  }
+
+  disconnectedCallback() {
+    this.#lifetime?.abort()
+    this.#terminal?.dispose()
+    this.#terminal = null
+  }
 }
+
+customElements.define('xs-prompt',Prompt)

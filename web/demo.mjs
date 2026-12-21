@@ -11,45 +11,34 @@ export function sampleBytes(value) {
 
 // Simulate copying a small tree between filesystems. Native name conversion,
 // marker classification, byte encoding and JSONL parsing all run in WASM.
-export function transfer(Tree, api, from, to, bytes, preserve) {
-  const source = new Tree(['photo.jpg', 'album/notes.txt'])
+export function sampleTree(Tree, api, from, bytes) {
+  const source = new Tree(['.', 'album', 'photo.jpg', 'album/notes.txt'])
   const utf8 = s => new TextEncoder().encode(s)
   source.set('photo.jpg', api.native(from, 'sample'), bytes)
   source.set('photo.jpg', api.native(from, apple), utf8('example.org'))
   source.set('photo.jpg', api.native(from, marker), utf8('0081;12345678;Demo;'))
   source.set('album/notes.txt', api.native(from, 'author'), utf8('Sam'))
+  return source
+}
+
+export function transfer(Tree, api, from, to, bytes, preserve, run) {
+  const source = sampleTree(Tree, api, from, bytes)
+  const flags = preserve ? ['--preserve-quarantine'] : []
   let stage = 0, archive = '', target, inspection
   function dump() {
-    const lines = []
-    for (const path of source.paths()) {
-      const attrs = []
-      for (const [name, value] of source.attributes(path)) {
-        if (!preserve && api.quarantine(from, name)) continue
-        attrs.push([api.logical(from, name), api.encode(value)])
-      }
-      attrs.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-      if (attrs.length) lines.push(JSON.stringify({path, xattrs: Object.fromEntries(attrs)}))
-    }
-    archive = lines.join('\n')
-    return lines.length + ' records in attrs.jsonl'
+    const result = run(source,from,['dump','--json','-r','.',...flags],'')
+    if (result.status!==0) throw Error(result.stderr)
+    archive = new TextDecoder().decode(result.stdout).trimEnd()
+    return archive.split('\n').length + ' records in attrs.jsonl'
   }
   function move() {
     target = source.copyWithoutMetadata()
     return '2 files copied without metadata'
   }
   function restore() {
-    let count = 0
-    for (const line of archive.split('\n')) {
-      const {path, entries} = api.parse(line)
-      for (const [key, value] of entries) {
-        const name = api.native(to, key)
-        if (!preserve && api.quarantine(to, name)) target.attributes(path).delete(name)
-        else {
-          target.set(path, name, api.decode(value))
-          count++
-        }
-      }
-    }
+    const result = run(target,to,['load',...flags],archive)
+    if (result.status!==0) throw Error(result.stderr)
+    const count = target.paths().reduce((n,path)=>n+target.attributes(path).size,0)
     return count + ' attributes restored'
   }
   function inspect() {

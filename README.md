@@ -405,8 +405,14 @@ reach `CreateFileW`, so `:`, `\` and `/` can never turn a name into a path.
 
 Build the interactive README with `nix build .#pages -o .nix-out/pages`.
 Open `.nix-out/pages/README.html` offline or run `node web/browser.mjs`
-with Node.js 22.4 or newer and Chromium on your PATH to exercise it. The Nix build
-tests all nine source and destination pairs with both quarantine policies.
+with Node.js 22.4 or newer and Chromium on your PATH to exercise it. The Elm guide runs
+the C CLI and Zig library in WebAssembly on an in-memory tree. Try
+`--json len photo.jpg sample` in the arguments field. The command workspace
+keeps its own changes until you reset or change a transfer setting.
+
+The Nix build tests all nine source and destination pairs with both
+quarantine policies. Run `nix build .#elm-checks` for the optimized Elm build,
+formatting checks, unit tests and elm-review.
 
 Platforms are named `<OS>-<ARCH>` (PF): OS is `linux`, `macos` or `mswin`,
 ARCH is `amd64` or `arm64`, giving six platforms. Commands are published in

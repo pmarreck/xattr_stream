@@ -7,7 +7,7 @@ const builtin = @import("builtin");
 const xs = @import("xattr_stream.zig");
 
 /// Thread-safe, libc-free allocator for buffers handed to C callers.
-const ffi_allocator = std.heap.smp_allocator;
+const ffi_allocator = if (builtin.os.tag == .wasi) std.heap.wasm_allocator else std.heap.smp_allocator;
 
 pub const XS_OK: c_int = 0;
 pub const XS_MISSING: c_int = 1;
@@ -95,12 +95,14 @@ pub const xs_buffer = extern struct {
 /// amd64 or arm64, independent of compiler triple spellings.
 const target_string = pf_os ++ "-" ++ pf_arch;
 const pf_os = switch (builtin.os.tag) {
+	.wasi => "wasi",
 	.linux => "linux",
 	.macos => "macos",
 	.windows => "mswin",
 	else => @compileError("unsupported OS"),
 };
 const pf_arch = switch (builtin.cpu.arch) {
+	.wasm32 => "wasm32",
 	.x86_64 => "amd64",
 	.aarch64 => "arm64",
 	else => @compileError("unsupported architecture"),
@@ -221,7 +223,7 @@ pub export fn xs_native_name(name: ?[*]const u8, name_len: usize, opts: ?*const 
 pub export fn xs_validate_name(name: ?[*]const u8, name_len: usize, opts: ?*const xs_options) callconv(.c) c_int {
 	const n = slice(name, name_len) orelse return XS_NAME_INVALID_NATIVE;
 	const o = optionsFrom(opts);
-	return rejectionCode(xs.names.classify(xs.os, n, .{ .raw = o.raw_names }));
+	return rejectionCode(xs.names.classify(xs.currentOs(), n, .{ .raw = o.raw_names }));
 }
 
 pub export fn xs_name_rejection_name(code: c_int) callconv(.c) [*:0]const u8 {
@@ -285,7 +287,8 @@ pub export fn xs_walk(path: ?[*]const u8, path_len: usize, order: c_int, max_dep
 	const ord: xs.walk.Order = if (order == XS_WALK_DEPTH_FIRST) .depth_first else .breadth_first;
 	const depth: ?usize = if (max_depth < 0) null else @intCast(max_depth);
 	var ctx = WalkCtx{ .cb = f, .ud = userdata };
-	xs.walk.walk(xs.walk.FsLister, ffi_allocator, p, .{ .order = ord, .max_depth = depth }, &ctx, walkVisit) catch |e| return status(e);
+	const Lister = if (builtin.os.tag == .wasi) @import("pages_fs.zig") else xs.walk.FsLister;
+	xs.walk.walk(Lister, ffi_allocator, p, .{ .order = ord, .max_depth = depth }, &ctx, walkVisit) catch |e| return status(e);
 	return XS_OK;
 }
 
